@@ -1,0 +1,329 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "url": "../../identity/0.6.1/identity-0.6.1.module",
+    "group": "com.iproov.identity",
+    "module": "identity",
+    "version": "0.6.1",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "8.10"
+    }
+  },
+  "variants": [
+    {
+      "name": "iosSimulatorArm64ApiElements-published",
+      "attributes": {
+        "artifactType": "org.jetbrains.kotlin.klib",
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-api",
+        "org.jetbrains.kotlin.native.target": "ios_simulator_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "dependencies": [
+        {
+          "group": "org.jetbrains.kotlinx",
+          "module": "kotlinx-datetime",
+          "version": {
+            "requires": "0.7.1"
+          }
+        },
+        {
+          "group": "com.iproov.kmp",
+          "module": "sdk",
+          "version": {
+            "requires": "2.0.1"
+          },
+          "excludes": [
+            {
+              "group": "io.ktor",
+              "module": "ktor-client-okhttp-jvm"
+            },
+            {
+              "group": "io.ktor",
+              "module": "ktor-client-okhttp"
+            }
+          ]
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.2.21"
+          }
+        },
+        {
+          "group": "io.ktor",
+          "module": "ktor-client-darwin",
+          "version": {
+            "requires": "3.3.1"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlinx",
+          "module": "kotlinx-coroutines-core",
+          "version": {
+            "requires": "1.10.2"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlinx",
+          "module": "kotlinx-serialization-json",
+          "version": {
+            "requires": "1.9.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlinx",
+          "module": "kotlinx-serialization-cbor",
+          "version": {
+            "requires": "1.9.0"
+          }
+        },
+        {
+          "group": "io.ktor",
+          "module": "ktor-client-core",
+          "version": {
+            "requires": "3.3.1"
+          }
+        },
+        {
+          "group": "io.ktor",
+          "module": "ktor-client-content-negotiation",
+          "version": {
+            "requires": "3.3.1"
+          }
+        },
+        {
+          "group": "io.ktor",
+          "module": "ktor-serialization-kotlinx-json",
+          "version": {
+            "requires": "3.3.1"
+          }
+        },
+        {
+          "group": "io.ktor",
+          "module": "ktor-client-logging",
+          "version": {
+            "requires": "3.3.1"
+          }
+        },
+        {
+          "group": "at.asitplus.signum",
+          "module": "indispensable",
+          "version": {
+            "requires": "3.19.1"
+          }
+        },
+        {
+          "group": "com.benasher44",
+          "module": "uuid",
+          "version": {
+            "requires": "0.8.4"
+          }
+        },
+        {
+          "group": "org.multipaz",
+          "module": "multipaz",
+          "version": {
+            "requires": "0.102.0"
+          }
+        },
+        {
+          "group": "net.orandja.obor",
+          "module": "obor",
+          "version": {
+            "requires": "2.1.3"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "identity-iosSimulatorArm64Main-0.6.1.klib",
+          "url": "identity-iossimulatorarm64-0.6.1.klib",
+          "size": 1528670,
+          "sha512": "6f5289798ba77508e76607351f8109cdac8e26107c98078e285bf5187e59cb86bdd902c31abc9aa6976bf3f03b5b03d4f0e598a33a63c57daf75cf5109091633",
+          "sha256": "8c8c05ef2b675a5f449cf839862760f91c6e2487e8570077cdd2f1f809537bf2",
+          "sha1": "ad6693b59f1d756d121fe3549bd8d643b878645f",
+          "md5": "af851b0b57d72a169e15fb6bf1645de1"
+        },
+        {
+          "name": "identity-iosSimulatorArm64Cinterop-cinteropMain-0.6.1.klib",
+          "url": "identity-iossimulatorarm64-0.6.1-cinterop-cinterop.klib",
+          "size": 4064265,
+          "sha512": "b321d804120c9cc7be4a2a3502e975f675ef435e4891cf06156a61952198f698dbae589d267c76439ffb6ff86b22ccaf211b3c5b03e2a94fd0e4cb3629bb3b0e",
+          "sha256": "7272a3da520f786d8e72ec7c726600ae36c75687013e24d2bb6b9b5f57f62056",
+          "sha1": "d6c5dcc3c3a073ed9f660c2a9ca248a968bfaed5",
+          "md5": "ddf550a6144834956d1fed1f5b140608"
+        }
+      ]
+    },
+    {
+      "name": "iosSimulatorArm64SourcesElements-published",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-runtime",
+        "org.jetbrains.kotlin.native.target": "ios_simulator_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "files": [
+        {
+          "name": "identity-iossimulatorarm64-0.6.1-sources.jar",
+          "url": "identity-iossimulatorarm64-0.6.1-sources.jar",
+          "size": 269504,
+          "sha512": "8a21f64f093f52b8159f8210a8c5defac495db6e87bbbcd835bc6ba5f1de249fc502919b02f3932d3f2243a9657b36d426860d7e412aff9a439c78dfe66b471d",
+          "sha256": "a464233a0fdfbc94e8e15990124f16ee5063a88e79770a56132a5ba6835b4119",
+          "sha1": "4bff8ddde88c1da7a825c45e819ee47e7bcdb96a",
+          "md5": "9713aae9dea80fbbe5b0bef5c16e9737"
+        }
+      ]
+    },
+    {
+      "name": "iosSimulatorArm64MetadataElements-published",
+      "attributes": {
+        "artifactType": "org.jetbrains.kotlin.klib",
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-metadata",
+        "org.jetbrains.kotlin.native.target": "ios_simulator_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "dependencies": [
+        {
+          "group": "org.jetbrains.kotlinx",
+          "module": "kotlinx-datetime",
+          "version": {
+            "requires": "0.7.1"
+          }
+        },
+        {
+          "group": "com.iproov.kmp",
+          "module": "sdk",
+          "version": {
+            "requires": "2.0.1"
+          },
+          "excludes": [
+            {
+              "group": "io.ktor",
+              "module": "ktor-client-okhttp-jvm"
+            },
+            {
+              "group": "io.ktor",
+              "module": "ktor-client-okhttp"
+            }
+          ]
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.2.21"
+          }
+        },
+        {
+          "group": "io.ktor",
+          "module": "ktor-client-darwin",
+          "version": {
+            "requires": "3.3.1"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlinx",
+          "module": "kotlinx-coroutines-core",
+          "version": {
+            "requires": "1.10.2"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlinx",
+          "module": "kotlinx-serialization-json",
+          "version": {
+            "requires": "1.9.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlinx",
+          "module": "kotlinx-serialization-cbor",
+          "version": {
+            "requires": "1.9.0"
+          }
+        },
+        {
+          "group": "io.ktor",
+          "module": "ktor-client-core",
+          "version": {
+            "requires": "3.3.1"
+          }
+        },
+        {
+          "group": "io.ktor",
+          "module": "ktor-client-content-negotiation",
+          "version": {
+            "requires": "3.3.1"
+          }
+        },
+        {
+          "group": "io.ktor",
+          "module": "ktor-serialization-kotlinx-json",
+          "version": {
+            "requires": "3.3.1"
+          }
+        },
+        {
+          "group": "io.ktor",
+          "module": "ktor-client-logging",
+          "version": {
+            "requires": "3.3.1"
+          }
+        },
+        {
+          "group": "at.asitplus.signum",
+          "module": "indispensable",
+          "version": {
+            "requires": "3.19.1"
+          }
+        },
+        {
+          "group": "com.benasher44",
+          "module": "uuid",
+          "version": {
+            "requires": "0.8.4"
+          }
+        },
+        {
+          "group": "org.multipaz",
+          "module": "multipaz",
+          "version": {
+            "requires": "0.102.0"
+          }
+        },
+        {
+          "group": "net.orandja.obor",
+          "module": "obor",
+          "version": {
+            "requires": "2.1.3"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "identity-iossimulatorarm64-0.6.1-metadata.jar",
+          "url": "identity-iossimulatorarm64-0.6.1-metadata.jar",
+          "size": 82105,
+          "sha512": "77405a1ae5e1ecd39bc08a25455bb7dcbf0c6a030ea64397b9d25984857f9518a7353944a50e45bb980c0ce658e43959aff12002c59d54774440cf6914a1dd30",
+          "sha256": "6dc391c548dc9edf74dba5e6d69fedc520574bf63aa3e1efd3da64aa7e216db6",
+          "sha1": "e0f91a5c8675b106e161da360f3cb80cce2613f2",
+          "md5": "735c668c517cb97bf1b82fe20dd87a34"
+        }
+      ]
+    }
+  ]
+}

@@ -26,6 +26,8 @@ class ProximityRetrievalViewModel: ObservableObject {
     private let wallet = WalletFactory.shared.instance!
     private var session: ProximityRetrievalSession?
     private var collectTask: Task<Void, Never>?
+    // Kept so cancel() can stop the Kotlin collection; cancelling the Swift Task doesn't.
+    private var events: FlowWrapper<ProximityRetrievalEvent>?
 
     init(source: RetrievalEngagementSource) {
         self.source = source
@@ -106,10 +108,12 @@ class ProximityRetrievalViewModel: ObservableObject {
                 )
             }
             
+            let events = session?.events
+            self.events = events
             collectTask = Task {
-                guard let session else { return }
+                guard let events else { return }
                 
-                session.events.collect(
+                events.collect(
                     onEach: { event in
                         Task { @MainActor in
                             switch event {
@@ -148,6 +152,9 @@ class ProximityRetrievalViewModel: ObservableObject {
     }
 
     func cancel() {
+        // Stop collecting first, so the close ends the session without a final Error.
+        events?.cancel()
+        events = nil
         collectTask?.cancel()
         let sessionToClose = session
         session = nil

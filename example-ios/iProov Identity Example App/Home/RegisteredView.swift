@@ -14,6 +14,11 @@ private struct DocumentRoute: Hashable {
 
 struct RegisteredView: View {
     @StateObject private var viewModel = RegisteredViewModel()
+    @StateObject private var credentialOfferViewModel = AddDocumentViewModel(
+        loginRequest: nil,
+        initialCredentialOfferUri: nil,
+        completion: {}
+    )
     @State private var path = NavigationPath()
     let deleteWallet: () -> Void
     @Binding var pendingPresentationUri: String?
@@ -88,6 +93,7 @@ struct RegisteredView: View {
                 )
             }
         }
+        .disabled(viewModel.isLoading || credentialOfferViewModel.isLoading)
         .onAppear {
             viewModel.loadCredentials()
             openPendingCredentialOfferIfNeeded()
@@ -100,6 +106,27 @@ struct RegisteredView: View {
         }.task { await viewModel.refreshDigitalCredentialsStatus() }
         .alert(item: $viewModel.alert) { alert in
             Alert(title: Text(alert.title), message: Text(alert.message))
+        }
+        .onReceive(credentialOfferViewModel.$failure) { failure in
+            if let failure {
+                viewModel.alert = failure
+            }
+        }
+        .sheet(item: $credentialOfferViewModel.offerSheet, onDismiss: {
+            credentialOfferViewModel.onOfferSheetDismissed()
+            if !credentialOfferViewModel.isLoading {
+                viewModel.loadCredentials()
+            }
+        }) { _ in
+            if let state = credentialOfferViewModel.offerSheet {
+                CredentialOfferSheet(
+                    state: state,
+                    onToggleSelection: credentialOfferViewModel.toggleCredentialSelection,
+                    onConfirm: credentialOfferViewModel.confirmCredentialSelection,
+                    onSubmitTransactionCode: credentialOfferViewModel.submitTransactionCode,
+                    onDismiss: credentialOfferViewModel.dismissOfferSheet
+                )
+            }
         }
     }
 
@@ -116,7 +143,9 @@ struct RegisteredView: View {
                 LegacyCredentialsSection(
                     credentials: viewModel.legacyCredentials,
                     deleteCredential: viewModel.deleteLegacyCredential,
-                    verifyCredential: viewModel.verify
+                    verifyCredential: { credential in
+                        viewModel.verify(credential, onCredentialOffer: credentialOfferViewModel.presentOffer)
+                    }
                 )
 
                 if (viewModel.isDcApiEnabled){

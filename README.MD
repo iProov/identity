@@ -1,4 +1,4 @@
-# iProov Identity SDK v0.6.0
+# iProov Identity SDK v0.6.1
 
 The iProov Identity SDK enables you to create an iProov Identity wallet within your Android, iOS or Kotlin Multiplatform
 app.
@@ -72,7 +72,7 @@ Please contact [support@iproov.com](mailto:support@iproov.com) with the followin
 
     2. Enter the repository URL for the iProov Identity SDK.
 
-    3. Select your desired version rule (e.g. Up to Next Major Version from `0.6.0`).
+    3. Select your desired version rule (e.g. Up to Next Major Version from `0.6.1`).
 
     4. Add the `identity` library product to your app target.
 
@@ -101,7 +101,7 @@ Please contact [support@iproov.com](mailto:support@iproov.com) with the followin
 
     ```kotlin
     dependencies {
-      implementation("com.iproov.identity:identity-android:0.6.0")
+      implementation("com.iproov.identity:identity-android:0.6.1")
       implementation("com.iproov.sdk:iproov:11.1.1")
     }
     ```
@@ -136,7 +136,7 @@ Please contact [support@iproov.com](mailto:support@iproov.com) with the followin
       sourceSets {
           val commonMain by getting {
               dependencies {
-                  implementation("com.iproov.identity:identity:0.6.0")
+                  implementation("com.iproov.identity:identity:0.6.1")
               }
           }
       }
@@ -717,6 +717,10 @@ reader authenticated the document when it arrived; these check its validity peri
 Nothing is fetched during the session, so an offline reader doesn't wait on the network. Under `TrustAll` the holder can
 sign its own mDL, so `resolveStatus()` can return `Valid` for it while the summary concludes `INDETERMINATE`. Check a
 document before copying it into your own model: one rebuilt with the public constructor has no status reference.
+A fetched list is reused for its `ttl`, often hours, so a rescan doesn't see a revocation published since the first scan;
+a reader that needs a fresher answer can call `document.resolveStatus(maxAgeSeconds = 300)` to refetch a list cached
+for that many seconds or more (`0` fetches every time), at the cost of a round trip per refresh. See
+[How the status list is checked](docs/features/credential-status.md#how-the-status-list-is-checked).
 
 <details>
 <summary>Kotlin</summary>
@@ -1153,7 +1157,7 @@ credential (and skipping the Active Authentication signature) as follows:
 
 ```kotlin
 // In a coroutine scope
-val offer = challenge.respond.withMrtd(mrtd = mrtd, accessControl = AccessControl.bac)
+val offer = challenge.respond.withMrtd(mrtd = mrtd, accessControl = AccessControl.bac, signature = null)
 ```
 
 </details>
@@ -1211,9 +1215,9 @@ You can start to add a document either by passing the MRZ (in TD1, TD2 or TD3 fo
 optical scan), or by passing the document number, date of birth and date of expiry of the document (in YYMMDD format).
 
 In response, you will receive a `DocumentChallenge` object. You can read the `DocumentChallenge` to obtain the BAC (
-Basic Access Control) key (`bacKey`) which is used to read the NFC chip. You will also receive an Active Authentication
-challenge (`challenge`) which should be used when authenticating the document for documents that support either Active
-Authentication or Chip Authentication.
+Basic Access Control) key (`bacKey`) which is used to read the NFC chip. You will also receive an 8-byte Active
+Authentication challenge (`challenge`). For a document that supports Active Authentication (it has DG15), send it to the
+chip unchanged as the INTERNAL AUTHENTICATE data, and pass the chip's response as the `signature` below.
 
 Example obtaining a challenge for a document for which you have the MRZ:
 
@@ -1390,7 +1394,7 @@ with the document signature (if available):
 <summary>Kotlin</summary>
 
 ```kotlin
-val signature: ByteArray? = null //  received from document (or null if AA / Chip Auth unsupported)
+val signature: ByteArray? = null // the chip's INTERNAL AUTHENTICATE response to `challenge` (null without DG15)
 
 // Use the access control that the NFC Scanner read the document with here, if BAC use .bac, if PACE use .pace
 val accessControl = AccessControl.bac
@@ -1405,7 +1409,7 @@ challenge.respond.withMrtd(mrtd = mrtd, accessControl = accessControl, signature
 <summary>Swift</summary>
 
 ```swift
-let signature: Data? = null // received from document (or null if AA / Chip Auth unsupported)
+let signature: Data? = nil // the chip's INTERNAL AUTHENTICATE response to `challenge` (nil without DG15)
 
 // Use the access control that the NFC Scanner read the document with here, if BAC use .bac, if PACE use .pace
 let accessControl: AccessControl = .bac
@@ -1423,7 +1427,7 @@ do {
 <summary>Swift (pre-concurrency)</summary>
 
 ```swift
-let signature: Data? = null // received from document (or null if AA / Chip Auth unsupported)
+let signature: Data? = nil // the chip's INTERNAL AUTHENTICATE response to `challenge` (nil without DG15)
 
 // Use the access control that the NFC Scanner read the document with here, if BAC use .bac, if PACE use .pace
 let accessControl: AccessControl = .bac
@@ -1443,8 +1447,12 @@ Responding to the challenge returns a `RespondableCredentialOffer`; accept it to
 credentials (see [Handling OID4VCI credential offers](#handling-oid4vci-credential-offers)).
 
 > [!NOTE]
-> If the document does not support Active Authentication or Chip Authentication, you should pass `null` as the
-> signature (or omit the argument).
+> Active Authentication: pass the chip's INTERNAL AUTHENTICATE response data exactly as returned after secure-messaging
+> unwrapping, with the status word (SW1/SW2) removed and no re-encoding. jmrtd and NFCPassportReader both return this. The SDK only Base64-encodes it. Include DG15 in `MrtdData`, and DG14 when the
+> DG15 key is EC. With NFCPassportReader 2.3.x, call `readPassport(mrzKey:aaChallenge:)` and pass
+> `activeAuthenticationSignature`. Pass `null`/`nil` only when the document has no DG15 or Active Authentication
+> failed. If DG15 is present without a signature, the backend may reject the document. A Chip Authentication result
+> is not conveyed through this API.
 
 #### Reading the chip through the iProov NFC service
 
@@ -2102,8 +2110,7 @@ Compose integrations can use the `PresentationRequestSheetProvider` overload wit
 `Result<PresentationOutcome.Success>` separately from credential sharing, including notification failures.
 
 Invalid `direct_post` requests are rejected locally without posting a protocol error to `response_uri`.
-Verifier authentication in this flow remains incomplete ([#35](https://github.com/iProov/identity-sdk/issues/35),
-[#36](https://github.com/iProov/identity-sdk/issues/36), [#48](https://github.com/iProov/identity-sdk/issues/48)).
+Verifier authentication in this flow remains incomplete.
 Automatic `invalid_request` notifications require an authenticated verifier and permitted response URI first.
 This is an OpenID4VP conformance limitation.
 
@@ -2384,15 +2391,16 @@ use (no manual runtime request). See `example-ios`.
 2. Collect `session.events` and render the QR from the `QrEngagementReady` event so the reader can scan it
    (`Engagement.Generating → Engagement.Qr.Ready → Connecting → Connected → CreatingSession → SessionCreated  → RequestReceived → PresentationSent → Disconnected`).
 3. On `RequestReceived`, call `request.match()` to find which stored credentials satisfy the reader's request.
-4. Show selective-disclosure UI, then call `request.respond(disclosed)` with the user's picks (an empty map declines).
+4. Show selective-disclosure UI, then call `request.respond(disclosed)` with the user's picks. To decline, call `session.close()` instead, which the reader sees as `HolderTerminated`.
 5. `PresentationSent` (success), `Disconnected`, and `Failure` are terminal. Call `session.close()` to cancel.
 
 #### Reading flow (wallet reads from a holder)
 
 1. Call `wallet.startProximityRetrieval(uri, requestedDocuments, config)` to get a `ProximityRetrievalSession`.
 2. Collect `session.events` (`Engagement.Qr.Decoding → Connecting → SendingRequest → WaitingForResponse → ProcessingResponse → Completed`).
-3. The `Completed` event carries the received documents; `Error` carries a message.
-4. To check a received mDL, call `document.getVerificationSummary()` or `document.resolveStatus()`, as for a held credential. See [Checking a credential's status](#checking-a-credentials-status).
+3. The `Completed` event carries the received documents. `Error` carries a message and a `ProximityErrorReason`; match on the `reason`, not the message.
+4. Call `session.close()` to cancel. `events` then ends with an `Error` ("Retrieval was closed by the reader"). To end without one, stop collecting first: in Kotlin cancel the collecting coroutine; in Swift keep the `FlowWrapper` from `events` and call its `cancel()` before `close()`, since cancelling a Swift `Task` doesn't stop the collection.
+5. To check a received mDL, call `document.getVerificationSummary()` or `document.resolveStatus()`, as for a held credential. See [Checking a credential's status](#checking-a-credentials-status).
 
 ### Engagement over NFC
 
@@ -2402,7 +2410,7 @@ use (no manual runtime request). See `example-ios`.
 2. Collect `session.events`. On `Engagement.Nfc.Ready` the HCE service is primed — prompt the user to hold the device to the reader; the reader's tap performs the NDEF handover. Full `ProximityPresentationEvent` sequence:
 `Engagement.Generating → Engagement.Nfc.Ready → Engagement.Nfc.Completed → Connecting → Connected → CreatingSession → SessionCreated → RequestReceived → PresentationSent → Disconnected`.
 3. On `RequestReceived`, call `request.match()` to find which stored credentials satisfy the reader's request.
-4. Show selective-disclosure UI, then call `request.respond(disclosed)` with the user's picks (an empty map declines).
+4. Show selective-disclosure UI, then call `request.respond(disclosed)` with the user's picks. To decline, call `session.close()` instead, which the reader sees as `HolderTerminated`.
 5. `PresentationSent` (success), `Disconnected`, and `Failure` are terminal. Call `session.close()` to cancel.
 
 #### Reading flow (wallet reads from a holder)
@@ -2412,8 +2420,9 @@ use (no manual runtime request). See `example-ios`.
   - iOS: `Engagement.Nfc.RequestingTag → Engagement.Nfc.Completed → ...`
   - Android: `Engagement.Nfc.Completed → ... (your app supplies the already-discovered Tag, so no RequestingTag is emitted)`
   - ...→ `Connecting → SendingRequest → WaitingForResponse → ProcessingResponse → Completed.`
-3. The `Completed` event carries the received documents; `Error` carries a message.
-4. To check a received mDL, call `document.getVerificationSummary()` or `document.resolveStatus()`, as for a held credential. See [Checking a credential's status](#checking-a-credentials-status).
+3. The `Completed` event carries the received documents. `Error` carries a message and a `ProximityErrorReason`; match on the `reason`, not the message.
+4. Call `session.close()` to cancel. `events` then ends with an `Error` ("Retrieval was closed by the reader"). To end without one, stop collecting first: in Kotlin cancel the collecting coroutine; in Swift keep the `FlowWrapper` from `events` and call its `cancel()` before `close()`, since cancelling a Swift `Task` doesn't stop the collection.
+5. To check a received mDL, call `document.getVerificationSummary()` or `document.resolveStatus()`, as for a held credential. See [Checking a credential's status](#checking-a-credentials-status).
 
 
 **Android - Holder HCE** — declare the permissions in `AndroidManifest.xml` **and** request them at runtime *before* starting a session: 

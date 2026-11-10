@@ -36,7 +36,7 @@ class AddDocumentReferenceViewModel: ObservableObject {
                 demoReferencePhoto: nil,
                 loginRequest: nil,
                 options: nil,
-                addLegacyCredential: false,
+                addLegacyCredential: AppSettings.shared.addLegacyCredentials,
                 
             )
 

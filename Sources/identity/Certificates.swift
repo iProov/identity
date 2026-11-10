@@ -1,6 +1,32 @@
 import Foundation
 import iProovIdentity
 
+public extension MultipazX509CertChain {
+    // Preserve the pre-0.102 Swift API with validity checks enabled for every certificate.
+    func validate(validateAt: KotlinInstant, requireBasicConstraints: Bool) async throws {
+        try await validate(
+            validateAt: validateAt,
+            requireBasicConstraints: requireBasicConstraints,
+            validateValidity: true,
+            validateCaValidity: true
+        )
+    }
+
+    func validate(
+        validateAt: KotlinInstant,
+        requireBasicConstraints: Bool,
+        completionHandler: @escaping @Sendable (Error?) -> Void
+    ) {
+        validate(
+            validateAt: validateAt,
+            requireBasicConstraints: requireBasicConstraints,
+            validateValidity: true,
+            validateCaValidity: true,
+            completionHandler: completionHandler
+        )
+    }
+}
+
 // Kotlin exports certificate lists as [KotlinByteArray]; these take DER certificates as Data instead.
 // They're disfavoured so an untyped empty literal, such as `certificates: []`, still picks the generated
 // initialiser rather than becoming ambiguous.
@@ -39,6 +65,22 @@ public extension ReaderTrustPolicy.EnforceIfPresent {
 
 public extension ReaderTrustPolicy.AlwaysRequire {
     /// Like `EnforceIfPresent`, but refuses an unsigned reader.
+    @_disfavoredOverload
+    convenience init(certificates: [Data]) {
+        self.init(certificates: certificates.map(\.kotlinByteArray))
+    }
+}
+
+public extension VerifierTrustPolicy.SystemAndCertificates {
+    /// Accepts an OpenID4VP verifier whose chain reaches the platform trust store or one of `certificates`, root certificates in DER.
+    @_disfavoredOverload
+    convenience init(certificates: [Data]) {
+        self.init(certificates: certificates.map(\.kotlinByteArray))
+    }
+}
+
+public extension VerifierTrustPolicy.TrustedCertificates {
+    /// Accepts an OpenID4VP verifier only when its chain reaches one of `certificates`, root certificates in DER.
     @_disfavoredOverload
     convenience init(certificates: [Data]) {
         self.init(certificates: certificates.map(\.kotlinByteArray))

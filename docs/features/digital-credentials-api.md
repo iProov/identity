@@ -268,8 +268,8 @@ the extension's wallet as well as the app's.
 
 The OpenID4VP path uses DCQL; the ISO path uses the document requests in the request body.
 
-- `meta.doctype_value` matches an mdoc's MSO `docType`; claim paths select the namespace and element
-  independently.
+- `meta.doctype_value` is required on `mso_mdoc` queries (OpenID4VP B.2.3) and matches an mdoc's
+  MSO `docType`; claim paths select the namespace and element independently.
 - A submission must cover every requested claim when `claim_sets` is absent, or one complete
   permitted option when present. Incomplete selections are rejected before signing.
 - `NoMatch` is reported when a required credential query or set cannot be satisfied, including when
@@ -286,7 +286,7 @@ The OpenID4VP path uses DCQL; the ISO path uses the document requests in the req
 |---|---|
 | Android | `org-iso-mdoc` requests (Annex C is the iOS path); `openid4vp-v1-multisigned`, so full HAIP 1.0 conformance is not claimed |
 | iOS | Anything other than mdoc: SD-JWT VCs cannot be presented, and OpenID4VP over the DC API is not delivered to iOS wallets by Safari |
-| Both | `transaction_data`; `meta.doctype_value` is tolerated when absent for compatibility with a 0.5.2 workaround, although OpenID4VP requires it |
+| Both | `transaction_data` |
 
 ## Verifying an integration
 

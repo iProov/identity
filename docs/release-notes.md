@@ -1,5 +1,162 @@
 # Release notes
 
+## 0.6.1
+
+### Added: `Logger.entries` keeps the SDK's last log lines for the host app
+
+- `Logger` is now public. While `isLoggingEnabled` is true it keeps the most recent lines the SDK logs, at every
+  level, and multipaz lines at INFO and above; with it false nothing is kept, and creating a wallet with it false
+  drops what an earlier wallet kept. multipaz DEBUG lines are never kept,
+  because they carry hex dumps of session and credential data. A host reads `Logger.entries` (oldest first) when
+  something fails, for instance to show them on a failure screen, and `Logger.clear()` drops them.
+- `Logger.configure(capacity, minLevel)` sets how many entries are kept (default 100) and the lowest level kept
+  (default `DEBUG`; `NONE` keeps nothing), and clears the ring. Call it before `WalletFactory.getInstance`.
+- Each `LogEntry` carries `level`, `tag` (empty for SDK lines, multipaz's tag otherwise), `message` and, for
+  multipaz lines, the `throwable`. The SDK adds no timestamp.
+- multipaz console output with `isLoggingEnabled` true now goes through the SDK's own printer: every level is still
+  printed, but on Android as plain `System.out` lines rather than tagged `Log` calls. A `logPrinter` the host set on
+  multipaz before creating the wallet still receives whatever is printed.
+- Swift: the object is named `IdentityLogger` there, so it never clashes with Apple's `os.Logger`:
+  `IdentityLogger.shared.entries`, `IdentityLogger.shared.clear()` and
+  `try IdentityLogger.shared.configure(capacity:minLevel:)` (it throws on a non-positive capacity). No
+  `WalletFactory` call changes.
+- `LogLevel` gains `WARNING` (between `INFO` and `ERROR`) and its order is now meaningful. A Kotlin `when` over
+  `LogLevel` without an `else` no longer compiles. Swift: additive (`LogLevel.warning`).
+
+### Added: `resolveStatus(maxAgeSeconds)` for readers that need a fresher status
+
+- `ReceivedMDocCredential.resolveStatus(maxAgeSeconds)` (Swift: `try await document.resolveStatus(maxAgeSeconds: 300)`)
+  fetches the status list again when the cached copy was fetched that many seconds ago or more, so a revocation the
+  issuer published since the last scan is seen; `0` fetches every time. The list's `ttl` and `exp` still apply, and
+  the fresh list is cached for calls that set no limit. A negative limit throws `IllegalArgumentException`.
+- `resolveStatus()` without an argument, `getVerificationSummary()` and `wallet.resolveStatus(credential)` are
+  unchanged: a list is reused for its full `ttl`, which can hide a revocation for hours.
+- The trade-off: each required refresh costs a network round trip; `0` requires one every time.
+  A usable cached list can answer offline. If a refresh is required while offline, the call throws
+  `RetrievalFailed` instead of falling back to the stale list.
+
+### Added: a typed reason for every proximity retrieval failure
+
+- `ProximityRetrievalEvent.Error.reason` now says why a retrieval ended, so readers no longer need to match the
+  message text. The messages are unchanged. New `ProximityErrorReason` values:
+  - `HolderTerminated`: the holder ended the session without responding, which is how a holder declines (or
+    refuses the reader's certificate; the two can't be told apart).
+  - `NothingDisclosed`: the response contained no documents.
+  - `PresenterError`: the holder returned an error status, or a response with no data.
+  - `VerificationFailed`: a signature, issuer trust, device key authorisation or digest check failed.
+  - `ConnectionLost`: the connection failed after it was established.
+- `Timeout` and `BleConnectionFailed` are unchanged, and `Unknown` covers everything else, such as failures before a
+  connection exists. The reader's own `ProximityRetrievalSession.close()` is never reported as `ConnectionLost`.
+- Closing a `ProximityRetrievalSession` now ends `events` with a final `Error` (`Unknown`, "Retrieval was closed by the
+  reader", no `cause`) at every step, including a close before collection starts. Before, a close while connecting
+  ended with no final event; a close while sending could hang until the engagement timeout or report a transport
+  error. A close during engagement now also stops the NFC scan or QR fetch, and closes any transport already created.
+- Cancelling the collector still just cancels, and now also sends the holder the session termination message.
+  To close without a final `Error`, stop collecting before calling `close()`. In Swift, keep the `FlowWrapper` from
+  `events` and call its `cancel()`: cancelling a Swift `Task` doesn't stop the collection.
+- `ConnectionLost` covers any failure while sending the request or waiting for the response, not only
+  `MdocTransportException`.
+- `ProximityRetrievalException` has a `reason` property, `Unknown` unless set.
+- Kotlin: a `when` over `ProximityErrorReason` without an `else` no longer compiles; add the new values or an `else`.
+  Swift: additive, since Kotlin enums are exported as classes.
+- The example wallets now decline a proximity request by closing the session, as `RespondableProximityRequest`
+  documents, instead of sending an empty response, which readers saw as `NothingDisclosed`.
+
+### Breaking: `mso_mdoc` queries must carry `meta.doctype_value`
+
+- An `mso_mdoc` DCQL query must carry `meta.doctype_value` as a non-blank string, the MSO docType
+  (OpenID4VP B.2.3). A query without one used to offer every mdoc in the wallet. It is now refused as an
+  invalid request on the link, QR and DC API OpenID4VP paths, which ends the 0.5.2 workaround of omitting
+  `meta`; 0.6.0 already matches `doctype_value` against the MSO docType correctly.
+- An ISO (Annex C) DC API request with a blank `docType` is refused as `INVALID_REQUEST` instead of
+  reporting no match.
+
+### Breaking: link and QR requests from `x509_san_dns` and `x509_hash` verifiers must be signed
+
+- `Wallet.getPresentationRequest` used to accept an `x509_san_dns` or `x509_hash` verifier's Request Object without
+  checking its signature or certificate, so anyone could present a request under another verifier's name. It now
+  refuses the request with `OID4VPError.InvalidAuthorizationRequest`, before matching credentials, using a key or
+  contacting the `response_uri`, unless (OpenID4VP 1.0 §5, §5.9.3):
+  - the Request Object is a JWS with `typ` `oauth-authz-req+jwt` and `alg` ES256 or ES384;
+  - its `x5c` chain leads to a root `TrustConfiguration.verifierTrust` trusts (by default the platform trust store);
+  - its leaf carries the `client_id`'s DNS name, or hashes to the `client_id`'s hash, and signed the Request Object;
+  - its `client_id` is the one in the link or QR code.
+- Every Request Object, including a pre-registered verifier's, must now name the same `client_id` as the link or QR
+  code, prefix included (OpenID4VP 1.0 §5.10.1); one naming another verifier or leaving `client_id` out is refused. A Request Object can no longer set `clientIdType`
+  itself: it is always derived from `client_id`.
+- Under `VerifierTrustPolicy.TrustedCertificates`, a chain is refused if any certificate in it carries
+  `nameConstraints`, or if every configured root that issued it does. The SDK doesn't enforce name constraints (RFC 5280 §4.2.1.10), and
+  ignoring them would let a CA limited to one domain authenticate verifiers outside it. `SystemAndCertificates` leaves
+  them to the platform validator, which enforces them.
+- Verifiers under a private CA work once its root is added to `verifierTrust`. Pre-registered verifiers need no
+  signature, but the `client_id` rule above applies; binding their `response_uri` is still to come. Requests through
+  the Digital Credentials API are checked as before.
+- `DefaultOID4VPOrchestrator` takes the wallet's `TrustConfiguration`; the four-argument constructor is kept.
+  `verifyX509CertificateForRP` and `verifyX509HashForRP`, which returned `true` without checking anything, are
+  removed.
+- Fixed: an inline JSON Request Object containing exactly two dots was mistaken for a JWT and refused.
+- Whitespace around a Request Object, such as a trailing newline on the `request_uri` response, is ignored rather
+  than breaking its signature.
+- A signed `x509_san_dns` or `x509_hash` Request Object whose `exp` has passed or whose `nbf` is still ahead is
+  refused, allowing 60 seconds of clock skew, as Digital Credentials API requests already are (RFC 7519 §4.1.4–4.1.5).
+  Neither claim is required, but one that is present must be a number of seconds, not a string.
+
+### Added: `TrustConfiguration.verifierTrust` for OpenID4VP verifiers
+
+- `TrustConfiguration` takes a new `verifierTrust: VerifierTrustPolicy`, saying which roots an OpenID4VP verifier's
+  `x5c` certificate chain may lead to. `SystemAndCertificates(certificates)`, the default, accepts the platform trust
+  store plus any roots you add; `TrustedCertificates(certificates)` accepts only yours, for example a trust
+  framework's registrar roots, needs at least one, and takes EC certificates only. OpenID4VP 1.0 §5.9.3 requires the
+  chain to be validated, so there is no option to skip it.
+- Link and QR requests enforce it (see below). The Android Digital Credentials API keeps the per-call
+  `trustedVerifierCertificates` of `processDCApiRequest`.
+- Swift: the existing `TrustConfiguration` initialisers are unchanged; a five-argument one adds `verifierTrust:`. Both
+  policies take the certificates as `[Data]`.
+
+### Proximity: holder BLE role honoured on NFC
+
+- A holder tapped by a reader now takes the negotiated-handover carrier for its configured `bleRoles`
+  (ISO/IEC 18013-5 §8.3.3.1.1), as QR engagement already did, instead of the first BLE carrier the reader
+  proposed. A reader offering only the other mode, which §6.3.2.3 does not permit, still gets a session in that
+  mode and the holder logs the switch. A peripheral server carrier the reader offers carries no UUID, since
+  §8.3.3.1.1.2 has the holder supply it in the Handover Select, so the holder now generates one instead of failing
+  to open the transport. No API change for holders.
+
+### Breaking: `ProximityConfig.Reader.bleRoles` takes `ProximityBLERole`
+
+- `ReaderBLERole` is removed. `Reader.bleRoles` now takes the same `ProximityBLERole` values as the holder: the
+  mdoc BLE modes the reader supports (ISO/IEC 18013-5 §6.3.2.3 requires both). Replace `ReaderBLERole.Central`
+  with `ProximityBLERole.PeripheralServer` (the reader connects as BLE central) and `ReaderBLERole.Peripheral`
+  with `ProximityBLERole.CentralClient`. The default is unchanged: both, with `PeripheralServer` preferred.
+- Swift: `[.peripheralserver]` and `[.centralclient]`. New `ProximityConfig.Reader(bleRoles:)` and
+  `ProximityConfig.Holder(bleRoles:)` set the roles with the default timeouts, which are published as
+  `ProximityConfig.companion.DEFAULT_ENGAGEMENT_TIMEOUT_SECONDS` and `DEFAULT_SESSION_INACTIVITY_TIMEOUT_SECONDS`
+  (`ProximityConfig.DEFAULT_…` in Kotlin).
+
+### Fixed: overlapping proximity responses could reuse a session encryption counter
+
+- Calling `RespondableProximityRequest.respond()` while another response in the same session was still being
+  encrypted or sent could encrypt two messages under one AES-GCM counter, which ISO/IEC 18013-5 §9.1.1.5
+  forbids, and deliver them out of order. Responses are now encrypted and sent one at a time per session, in
+  order. Each request responds at most once: a second call returns `ProximityResponseOutcome.Failure` without
+  sending. A response cancelled mid-send ends the session instead of leaving it open with an uncertain counter.
+  
+### Fixed: reader session transcript re-encoded the holder's engagement
+
+- The reader rebuilt `DeviceEngagementBytes` from the parsed engagement instead of using the bytes it received,
+  so a holder that orders its CBOR map keys differently or includes a field multipaz does not model derived
+  different session keys and the first message failed to decrypt. ISO/IEC 18013-5 §8.1 requires the bytes as
+  received. All three reader paths (QR, iOS NFC, Android NFC) now keep them. No API change.
+
+### `AppIdNotSupportedException` asks integrators to contact iProov
+
+- Its message now ends "Please contact iProov." instead of asking for the App ID to be sent to the support team.
+
+### Active Authentication contract documented
+
+- `DocumentChallengeResponder.withMrtd` and the README now state what to pass as `signature`: the chip's INTERNAL AUTHENTICATE response data to the 8-byte `DocumentChallenge` challenge, sent unchanged, with the status word removed and no re-encoding. Include DG15, and DG14 for EC keys. Pass `null`/`nil` only without DG15 or when Active Authentication failed. A Chip Authentication result is not conveyed. The README previously suggested the challenge also served Chip Authentication.
+- Both example apps now send the chip's response to the server's challenge on a real NFC read. Before, they always sent no signature, so documents with DG15 could be rejected. The identity-components Android NFC reader now tries Active Authentication only when EF.COM lists DG15.
+
 ## 0.6.0
 
 ### Fixed: proximity reader authentication used a COSE algorithm wallets do not accept
@@ -40,6 +197,26 @@
   their cache, so a second engine on the same wallet can no longer overwrite newer data. Construct
   one engine per process; the extension never writes the shared wallet.
 
+### Breaking: issuer and reader trust move to `TrustConfiguration`
+
+- Trust is now set once for the wallet in `TrustConfiguration`, passed to `WalletFactory.getInstance`, instead of
+  per session in `ProximityConfig` or per request in `DCApiConfig`. It applies to issuance, status checks,
+  proximity and the iOS Digital Credentials API. Existing `getInstance` signatures are unchanged; new overloads
+  take a `trustConfiguration`.
+
+  | Removed | Use instead |
+  |---|---|
+  | `ProximityConfig(issuerTrust = …)` | `WalletFactory.getInstance(…, trustConfiguration = TrustConfiguration(issuerTrust = …))` |
+  | `ProximityConfig(readerTrust = …, trustedReaderCertificates = roots)` | `TrustConfiguration(readerTrust = ReaderTrustPolicy.EnforceIfPresent(roots))` |
+  | `DCApiConfig(…)` passed to `digitalCredentialsRequest` | the same `TrustConfiguration.readerTrust` |
+  | `ProximityConfig()` | `ProximityConfig.Holder()` to present, `ProximityConfig.Reader()` to retrieve |
+
+- On iOS the Identity Document Provider extension builds its own wallet, so pass it the same `TrustConfiguration`
+  as the app. The Android Digital Credentials API is not covered: `processDCApiRequest` keeps its per-call
+  `trustedVerifierCertificates`.
+- Details are under *Credential verification status* and *Proximity: holder and reader configuration* below. See
+  [Upgrading to 0.6.0](features/migration-guide-0.6.0.md#breaking-changes).
+
 ### Credential verification status
 
 - New `TrustConfiguration`, passed to `WalletFactory.getInstance`, says which issuers the wallet
@@ -72,7 +249,7 @@
   card runs `getVerificationSummary()` on the `ReceivedMDocCredential` and shows the same badge and
   per-check rows as a held credential, with a button to check again. The sheet's heading is the
   session result rather than "Verified": a document's status isn't known until its card has
-  checked it, and one that can't be established shows as an issue, never as valid (#73).
+  checked it, and one that can't be established shows as an issue, never as valid.
 - Breaking: `Credential.getVerificationSummary()` is a suspend function (Swift `try await`). For an
   mDL it reports the issuer signature and digests (`issuer_signature`), issuer trust (
   `issuer_trust`), MSO validity (`expiry`, `valid_from`) and the `status_list` result.

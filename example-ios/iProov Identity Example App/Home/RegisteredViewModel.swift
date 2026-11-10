@@ -19,6 +19,14 @@ class RegisteredViewModel: ObservableObject {
     @Published var dcApiRegisteredUuids: Set<String> = []
 
     private let wallet = WalletFactory.shared.instance!
+    private var faceVerification: FlowWrapper<VerificationEvent>?
+    private var isCompletingFaceVerification = false
+    private var faceVerificationRefresh: Task<Void, Never>?
+
+    deinit {
+        faceVerificationRefresh?.cancel()
+        faceVerification?.cancel()
+    }
 
     /// Fetches the user's credentials from the wallet.
     func loadCredentials() {
@@ -27,7 +35,7 @@ class RegisteredViewModel: ObservableObject {
             await performLoadCredentials()
         }
     }
-
+    
     var isDcApiEnabled: Bool {
             switch dcApiStatus {
             case .notSupported, .unsupportedOsVersion: false
@@ -41,23 +49,51 @@ class RegisteredViewModel: ObservableObject {
         await performLoadCredentials()
     }
 
-    private func performLoadCredentials() async {
+    @discardableResult
+    private func performLoadCredentials() async -> Bool {
+        defer { isLoading = false }
         do {
-                let summary = try await wallet.getCredentials()
-                let legacy = try await wallet.getLegacyCredentials()
-                credentialSummary = summary
-                legacyCredentials = legacy
-
-                await syncDigitalCredentials(surfacingErrors: false)
-                await refreshDcApiRegistrations(summary)
-        }catch {
+            let snapshot = try await Self.fetchCredentials(from: wallet)
+            applyCredentials(snapshot)
+            return true
+        } catch {
             alert = AlertDialog(title: "Failed to load credentials", message: error.localizedDescription)
             credentialSummary = CredentialSummary(credentials: [:], failures: [:])
+            return false
         }
-        isLoading = false
     }
 
-    private func refreshDcApiRegistrations(_ summary: CredentialSummary) async {
+    private static func fetchCredentials(from wallet: Wallet) async throws -> (
+        summary: CredentialSummary, legacy: [LegacyCredential], dcApiStatus: DCApiStatus?
+    ) {
+        let summary = try await wallet.getCredentials()
+        try Task.checkCancellation()
+        let legacy = try await wallet.getLegacyCredentials()
+        try Task.checkCancellation()
+        var status: DCApiStatus?
+        do {
+            try await wallet.registerAllCredentialsForDCApi()
+            try Task.checkCancellation()
+            status = try await wallet.digitalCredentialsStatus()
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            // DC API availability must not prevent loading wallet credentials.
+        }
+        try Task.checkCancellation()
+        return (summary, legacy, status)
+    }
+
+    private func applyCredentials(_ snapshot: (
+        summary: CredentialSummary, legacy: [LegacyCredential], dcApiStatus: DCApiStatus?
+    )) {
+        credentialSummary = snapshot.summary
+        legacyCredentials = snapshot.legacy
+        if let status = snapshot.dcApiStatus { dcApiStatus = status }
+        refreshDcApiRegistrations(snapshot.summary)
+    }
+
+    private func refreshDcApiRegistrations(_ summary: CredentialSummary) {
         guard isDcApiEnabled else {
             dcApiRegisteredUuids = []
             return
@@ -70,12 +106,12 @@ class RegisteredViewModel: ObservableObject {
         }
         dcApiRegisteredUuids = registered
     }
-
+    
     func syncDigitalCredentials(surfacingErrors: Bool = true) async {
             do {
                 try await wallet.registerAllCredentialsForDCApi()
                 dcApiStatus = try await wallet.digitalCredentialsStatus()
-                await refreshDcApiRegistrations(credentialSummary)
+                refreshDcApiRegistrations(credentialSummary)
             } catch {
                 if surfacingErrors {
                     alert = AlertDialog(title: "Digital Credentials",
@@ -110,14 +146,14 @@ class RegisteredViewModel: ObservableObject {
             do {
                 try await wallet.deleteCredential(metadata: metadata)
                 loadCredentials()
-                await refreshDcApiRegistrations(credentialSummary)
+                refreshDcApiRegistrations(credentialSummary)
             } catch {
                 alert = AlertDialog(title: "Failed to delete credential", message: error.localizedDescription)
             }
             isLoading = false
         }
     }
-
+    
     private func unregisterFromDCApi(credentialMetaData: CredentialMetadata) {
            guard dcApiRegisteredUuids.contains(credentialMetaData.uuid) else { return }
            Task {
@@ -131,10 +167,22 @@ class RegisteredViewModel: ObservableObject {
            }
        }
 
-    func verify(_ credential: LegacyCredential) {
-        let hasDtc =  credential.claims.contains{ claim in claim.name == "com.svipe:dtc"}
+    func cancelFaceVerification() {
+        guard let events = faceVerification else { return }
+        faceVerification = nil
+        faceVerificationRefresh?.cancel()
+        faceVerificationRefresh = nil
+        isCompletingFaceVerification = false
+        events.cancel()
+        isLoading = false
+    }
 
-        guard hasDtc else {
+    func verify(
+        _ credential: LegacyCredential,
+        onCredentialOffer: @escaping @MainActor (RespondableCredentialOffer) -> Void
+    ) {
+        guard faceVerification == nil else { return }
+        guard credential.canVerifyFace else {
             alert = AlertDialog(title: "Not Supported", message: "Only credentials with a DTC can be verified")
             return
         }
@@ -142,43 +190,61 @@ class RegisteredViewModel: ObservableObject {
         isLoading = true
         do {
             let events = try wallet.addFaceVerification(credential: credential, loginRequest: nil, options: nil)
+            faceVerification = events
             events.collect { [weak self] event in
-
-                guard let self = self else { return }
-                print("Face verification event: \(String(describing: event))")
-
-                if let error = event as? VerificationEvent.Error {
-                    isLoading = false
-                    alert = AlertDialog(
-                        title: "Verification Failed",
-                        message: error.message
-                    )
-                    return
+                Task { @MainActor [weak self] in
+                    guard let self, self.faceVerification === events, !self.isCompletingFaceVerification else { return }
+                    if let error = event as? VerificationEvent.Error {
+                        cancelFaceVerification()
+                        alert = AlertDialog(title: "Verification Failed", message: error.message)
+                    } else if let completed = event as? VerificationEvent.Completed {
+                        isCompletingFaceVerification = true
+                        if let offer = completed.offer {
+                            alert = nil
+                            faceVerificationRefresh = Task { [weak self, wallet] in
+                                do {
+                                    let snapshot = try await Self.fetchCredentials(from: wallet)
+                                    guard let self, self.faceVerification === events else { return }
+                                    self.applyCredentials(snapshot)
+                                    self.cancelFaceVerification()
+                                    print("Face verification returned a credential offer")
+                                    onCredentialOffer(offer)
+                                } catch {
+                                    guard let self, self.faceVerification === events else { return }
+                                    self.cancelFaceVerification()
+                                    self.alert = AlertDialog(title: "Failed to load credentials", message: error.localizedDescription)
+                                    self.credentialSummary = CredentialSummary(credentials: [:], failures: [:])
+                                }
+                            }
+                        } else {
+                            cancelFaceVerification()
+                            print("Face verification completed without a credential offer")
+                            alert = AlertDialog(
+                                title: "Verification Successful",
+                                message: "You have successfully verified your identity"
+                            )
+                            loadCredentials()
+                        }
+                    } else if event is VerificationEvent.Canceled {
+                        cancelFaceVerification()
+                    }
                 }
-
-                if event is VerificationEvent.Completed {
-                    isLoading = false
-                    alert = AlertDialog(
-                        title: "Verification Successful",
-                        message: "You have successfully verified your identity"
-                    )
-                    loadCredentials()  // Reload to reflect the change
-                    return
+            } onError: { [weak self] error in
+                Task { @MainActor [weak self] in
+                    guard let self, self.faceVerification === events, !self.isCompletingFaceVerification else { return }
+                    cancelFaceVerification()
+                    alert = AlertDialog(title: "Error whilst verifying face", message: error.localizedDescription)
                 }
-                
-                if event is VerificationEvent.Canceled {
-                    isLoading = false
-                    return
-                }
-                
-            } onError: { error in
-                self.isLoading = false
-                self.alert = AlertDialog(title: "Error whilst verifying face", message: error.localizedDescription)
-
             }
         } catch {
             isLoading = false
             alert = AlertDialog(title: "Couldn't start face verification", message: error.localizedDescription)
         }
+    }
+}
+
+extension LegacyCredential {
+    var canVerifyFace: Bool {
+        claims.contains { $0.name == "com.svipe:dtc" }
     }
 }

@@ -17,8 +17,8 @@
 //    1. let session = try await wallet.startProximityPresentation(qr:config:)
 //    2. session.events.collect { ... }       // drive the UI from ProximityPresentationEvent
 //    3. on .RequestReceived: request.match()   // which stored credentials satisfy the request
-//    4. request.respond(disclosed:)            // send the user's picks (empty map = decline)
-//    5. session.close()                        // cancel / teardown
+//    4. request.respond(disclosed:)            // send the user's picks
+//    5. session.close()                        // decline / cancel / teardown
 //
 
 import CoreBluetooth
@@ -313,12 +313,13 @@ final class ProximityPresentationViewModel: ObservableObject {
         Task { _ = try? await request.respond(disclosed: picks) }
     }
 
-    /// Decline → send an empty disclosure so the SDK closes cleanly.
+    /// Decline → close the session without responding, which the reader sees as HolderTerminated.
     func decline() {
-        guard case .consent(let request) = state else { return }
-        lastOutcome = .nothingShared
-        state = .sending
-        Task { _ = try? await request.respond(disclosed: [:]) }
+        guard case .consent = state else { return }
+        // Cancelling the Swift task doesn't stop the Kotlin collector, so the closed session's own Failure must be ignored.
+        presentationCompleted = true
+        state = .completed(.nothingShared)
+        cancel()
     }
 
     func backToReview() {

@@ -93,7 +93,7 @@ class AddDocumentViewModel: ObservableObject {
                 let documentChallenge = try await wallet.addDocumentWithMrz(
                     mrz: demoDocument.mrz,
                     loginRequest: loginRequest,
-                    addLegacyCredential: false
+                    addLegacyCredential: AppSettings.shared.addLegacyCredentials
                 )
 
                 guard let responder = documentChallenge.respond else {
@@ -134,13 +134,16 @@ class AddDocumentViewModel: ObservableObject {
                     dateOfBirth: dob,
                     dateOfExpiry: doe,
                     loginRequest: loginRequest,
-                    addLegacyCredential: false
+                    addLegacyCredential: AppSettings.shared.addLegacyCredentials
                 )
                 
                 let key = MRZKey(documentNumber: documentNumber, dateOfBirth: dob, dateOfExpiry: doe).key
                 
                 let passportReader = PassportReader()
-                let result = try await passportReader.readPassport(mrzKey: key)
+                let result = try await passportReader.readPassport(
+                    mrzKey: key,
+                    aaChallenge: challenge.challenge.map { [UInt8]($0) }
+                )
                 let mrtd = try result.dataGroupsRead.toMrtd()
                 
                 let accessControl: AccessControl = result.PACEStatus == .success ? .pace : .bac
@@ -149,10 +152,11 @@ class AddDocumentViewModel: ObservableObject {
                     throw NSError(domain: "AddDocumentError", code: 3, userInfo: [NSLocalizedDescriptionKey: "No credential offer responder returned."])
                 }
 
+                let signature = result.activeAuthenticationSignature
                 guard let offer = try await responder.withMrtd(
                     mrtd: mrtd,
                     accessControl: accessControl,
-                    signature: nil
+                    signature: signature.isEmpty ? nil : Data(signature)
                 ) else {
                     throw NSError(domain: "AddDocumentError", code: 5, userInfo: [NSLocalizedDescriptionKey: "No credential offer returned by issuer."])
                 }
@@ -168,7 +172,7 @@ class AddDocumentViewModel: ObservableObject {
         }
     }
 
-    private func presentOffer(_ offer: RespondableCredentialOffer) {
+    func presentOffer(_ offer: RespondableCredentialOffer) {
         failure = nil
         offerSheet = CredentialOfferSheetState(offer: offer)
     }

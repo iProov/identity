@@ -544,17 +544,11 @@ private struct LegacyCredentialItem: Identifiable {
         source.contains("wallet:")
     }
 
-    var hasDtc: Bool {
-        claims.contains { $0.name == "com.svipe:dtc" }
-    }
-
     var hasFaceVerified: Bool {
         claims.contains { $0.name == "com.svipe:face_verified" }
     }
 
-    var faceVerificationAvailable: Bool {
-        hasDtc && !hasFaceVerified
-    }
+    var canVerifyFace: Bool { credential.canVerifyFace }
 }
 
 private struct LegacyCredentialRow: View {
@@ -579,10 +573,10 @@ private struct LegacyCredentialRow: View {
                         .lineLimit(1)
                 }
                 Spacer()
-                if item.faceVerificationAvailable || !item.isWalletCredential {
+                if item.canVerifyFace || !item.isWalletCredential {
                     Menu {
-                        if item.faceVerificationAvailable {
-                            Button("Verify Face") {
+                        if item.canVerifyFace {
+                            Button(item.hasFaceVerified ? "Verify Face Again" : "Verify Face") {
                                 onVerify(item.credential)
                             }
                         }
@@ -603,12 +597,12 @@ private struct LegacyCredentialRow: View {
             }
 
             VStack(alignment: .leading, spacing: 4) {
-                if item.faceVerificationAvailable {
-                    Text("Face verification available")
+                if item.hasFaceVerified {
+                    Text("Face verified")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                } else if item.hasFaceVerified {
-                    Text("Face verified")
+                } else if item.canVerifyFace {
+                    Text("Face verification available")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -659,10 +653,10 @@ private struct LegacyCredentialDetailView: View {
                 DetailRow(label: "Source", value: item.subtitle)
                 DetailRow(label: "Claims", value: "\(item.claims.count)")
 
-                if item.faceVerificationAvailable {
-                    DetailRow(label: "Verification", value: "Face verification available")
-                } else if item.hasFaceVerified {
+                if item.hasFaceVerified {
                     DetailRow(label: "Verification", value: "Face verified")
+                } else if item.canVerifyFace {
+                    DetailRow(label: "Verification", value: "Face verification available")
                 }
             }
 
@@ -684,10 +678,10 @@ private struct LegacyCredentialDetailView: View {
                 }
             }
 
-            if item.faceVerificationAvailable || !item.isWalletCredential {
+            if item.canVerifyFace || !item.isWalletCredential {
                 Section("Actions") {
-                    if item.faceVerificationAvailable {
-                        Button("Verify Face") {
+                    if item.canVerifyFace {
+                        Button(item.hasFaceVerified ? "Verify Face Again" : "Verify Face") {
                             onVerify(item.credential)
                         }
                     }

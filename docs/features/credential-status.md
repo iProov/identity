@@ -11,7 +11,7 @@ are listed under [Standards](#standards).
 |---|---|---|
 | Checks | Issuer signature and digests, issuer trust, MSO validity, then the MSO `status` reference | `exp` |
 | Status API | `wallet.resolveStatus(credential)`, and the `status_list` result in `credential.getVerificationSummary()`. For an mDL received by the proximity reader, the same two calls on the `ReceivedMDocCredential`: `resolveStatus()` and `getVerificationSummary()` | Not checked yet |
-| Network | Only for a credential that passed its own checks and carries a status reference, and not while a cached list is fresh | None |
+| Network | Only for a credential that passed its own checks and carries a status reference, and not while a cached list is fresh, unless a reader caps the cache age | None |
 | Trust configuration | `TrustConfiguration`, passed to `WalletFactory.getInstance` | — |
 
 ## Issuer trust
@@ -108,7 +108,8 @@ MSO, so a `status` multipaz can't parse still reports `unsupported` or `invalid`
 holder can sign its own mDL, choosing the status list and its key: `resolveStatus()` can then return `Valid`, while the
 summary concludes `INDETERMINATE`. A `ReceivedMDocCredential` built with its public constructor was never verified: its
 summary concludes `INDETERMINATE` and `resolveStatus()` throws `NoStatusReference`. So check a document before copying
-it into your own model.
+it into your own model. A reader that must see a revocation sooner than the list's `ttl` allows can cap the cache age
+with `resolveStatus(maxAgeSeconds)`; see [How the status list is checked](#how-the-status-list-is-checked).
 
 When no status can be established, `resolveStatus` throws a `CredentialStatusException`, and the summary
 reports `INDETERMINATE`. Neither ever means valid. `details` (on the exception, or on the summary's
@@ -151,6 +152,19 @@ A token that carries `ttl` is cached in memory for that long from when it was fe
 `exp`, and then answers for every credential on that list that expects the same signer. Up to 16 lists
 are cached for the process, and the oldest is dropped first. A token without `ttl` is fetched every time.
 
+That is Token Status List §8.3 step 4.d, and it means a revocation published after a list was cached is
+not seen until the `ttl` runs out or the app restarts; some issuers set a `ttl` of hours. A reader that
+needs a fresher answer, such as one making an access decision, can cap the cache age for one check:
+`document.resolveStatus(maxAgeSeconds)` on a `ReceivedMDocCredential` (Swift:
+`try await document.resolveStatus(maxAgeSeconds: 300)`) fetches the list again first when the cached copy
+was fetched that many seconds ago or more, and `0` fetches every time. The `ttl` and `exp` still apply, so
+the limit only shortens reuse, and the fresh list is cached for later calls that set no limit. Each fetch
+costs a network round trip. A usable cached list can answer offline; if a refresh is required while
+offline, the call throws `RetrievalFailed` without falling back to the stale list.
+A negative limit throws `IllegalArgumentException`.
+`getVerificationSummary()` and the wallet's `resolveStatus(credential)` always use the full `ttl`, which
+§13.7 recommends to spread the load on the issuer.
+
 ## Trust model
 
 - Trust in an mdoc comes from the IACA roots in the rule for its `docType`; trust in its status list
@@ -165,7 +179,7 @@ are cached for the process, and the oldest is dropped first. A token without `tt
 Logs use the `[StatusList]` tag, with the credential's docType and the status list URI:
 
 - debug: no status reference, each request, the JWKS URL and `kid`, the list's size, whether it was
-  cached, and cache hits;
+  cached, cache hits, and a cached list refused for its age under `maxAgeSeconds`;
 - info: resolved statuses;
 - error: failed credential checks, undetermined statuses with the failing step and its exception, and
   HTTP error bodies (truncated).
@@ -173,14 +187,14 @@ Logs use the `[StatusList]` tag, with the credential's docType and the status li
 ## Limits
 
 - Status lists served as CWT (`statuslist+cwt`) and ISO/IEC 18013-5 identifier lists are not supported
-  yet, and report `unsupported` or `invalid` (#61). The 1st edition of ISO/IEC 18013-5 in
-  `docs/standards` leaves revocation out of scope.
-- Response and inflated sizes are not yet bounded (#63).
+  yet, and report `unsupported` or `invalid`. The 1st edition of ISO/IEC 18013-5 (see [Standards](#standards))
+  leaves revocation out of scope.
+- Response and inflated sizes are not yet bounded.
 - SD-JWT VC status lists are not checked yet.
 
 ## Standards
 
 - IETF Token Status List, [draft-ietf-oauth-status-list-21](https://datatracker.ietf.org/doc/draft-ietf-oauth-status-list/):
   §4.1 compression, §5.1 the JWT Status List Token, §7.1 status types, §8.3 validation rules, §11.3 key
-  resolution.
+  resolution, §13.7 caching.
 - ISO/IEC 18013-5: §9.3 mdoc issuer authentication, Annex B certificate profiles.

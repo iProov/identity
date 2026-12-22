@@ -14,19 +14,39 @@ import CoreNFC
 @MainActor
 class ScanQRCodeViewModel: ObservableObject {
     @Published var isShowingSheet = false
-    @Published var loginRequest: RespondableLoginRequest? = nil
-    @Published var presentationRequest: RespondablePresentationRequest? = nil
-    @Published var proximityRetrievalUri: String? = nil
+    @Published var loginRequest: RespondableLoginRequest? = nil {
+        didSet { reportRequestActivity() }
+    }
+    @Published var presentationRequest: RespondablePresentationRequest? = nil {
+        didSet { reportRequestActivity() }
+    }
+    @Published var proximityRetrievalUri: String? = nil {
+        didSet { reportRequestActivity() }
+    }
     @Published var isShowingNfcRetrieval = false
-    @Published var isLoading = false
+    @Published var isLoading = false {
+        didSet { reportRequestActivity() }
+    }
     @Binding var alert: AlertDialog?
     let reloadCredentials: () -> Void
 
     private let wallet = WalletFactory.shared.instance!
 
-    init(failure: Binding<AlertDialog?>, reloadCredentials: @escaping () -> Void) {
+    private let onRequestActivityChange: (Bool) -> Void
+
+    init(
+        failure: Binding<AlertDialog?>,
+        reloadCredentials: @escaping () -> Void,
+        onRequestActivityChange: @escaping (Bool) -> Void
+    ) {
         _alert = failure
         self.reloadCredentials = reloadCredentials
+        self.onRequestActivityChange = onRequestActivityChange
+    }
+
+    // The pending link is consumed immediately. Its request still owns the UI through dismissal.
+    private func reportRequestActivity() {
+        onRequestActivityChange(isLoading || loginRequest != nil || presentationRequest != nil || proximityRetrievalUri != nil)
     }
 
     /// Handles the scanned QR code content.
@@ -74,7 +94,7 @@ class ScanQRCodeViewModel: ObservableObject {
             guard let self else {
                 return
             }
-            self.isLoading = false
+            defer { self.isLoading = false }
 
             if let error {
                 self.alert = AlertDialog(
@@ -112,6 +132,7 @@ class ScanQRCodeViewModel: ObservableObject {
                 }
             }
         } else {
+            isLoading = false
             alert = AlertDialog(
                 title: "Failed to verify email",
                 message: "You have not tried to add an email to your wallet yet."
@@ -129,7 +150,7 @@ class ScanQRCodeViewModel: ObservableObject {
             guard let self = self else {
                 return
             }
-            self.isLoading = false
+            defer { self.isLoading = false }
 
             if let error {
                 self.alert = AlertDialog(title: "Failed to get login request", message: error.localizedDescription)

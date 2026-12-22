@@ -16,10 +16,15 @@ struct ScanQRCodeButton : View {
         failure: Binding<AlertDialog?>,
         reloadCredentials: @escaping () -> Void,
         pendingDeepLinkURI: Binding<String?>,
+        onRequestActivityChange: @escaping (Bool) -> Void,
         onCredentialOfferScanned: @escaping (String) -> Void
     ) {
         _viewModel = StateObject(
-            wrappedValue: ScanQRCodeViewModel(failure: failure, reloadCredentials: reloadCredentials)
+            wrappedValue: ScanQRCodeViewModel(
+                failure: failure,
+                reloadCredentials: reloadCredentials,
+                onRequestActivityChange: onRequestActivityChange
+            )
         )
         _pendingDeepLinkURI = pendingDeepLinkURI
         self.onCredentialOfferScanned = onCredentialOfferScanned

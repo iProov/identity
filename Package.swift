@@ -16,8 +16,8 @@ let package = Package(
     targets: [
         .binaryTarget(
             name: "iProovIdentityBinary",
-            url: "https://github.com/iProov/identity/releases/download/0.6.1/iProovIdentity.xcframework.zip",
-            checksum: "f76fa327b8916ae127736b23325d9cf46f122e1764241bc848c3014579798b80"
+            url: "https://github.com/iProov/identity/releases/download/0.6.3/iProovIdentity.xcframework.zip",
+            checksum: "3b9478cc9403829846258ed005591126c628aa7f1a84d2659163d65287b99ad7"
         ),
         .target(
             name: "identity",

@@ -46,6 +46,8 @@ enum ExtensionHelpers {
         case "org.iso.18013.5.1.mDL":   return "Driving licence"
         case "eu.europa.ec.eudi.pid.1": return "Personal ID"
         case "org.iso.23220.photoid.1": return "Photo ID"
+        case "com.iproov.portrait_match.1": return "Portrait Match"
+        case "com.iproov.portrait_presence.1": return "Proof of Presence"
         default:                        return docType
         }
     }

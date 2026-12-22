@@ -43,6 +43,8 @@ struct ProximityRetrievalSheet: View {
         .interactiveDismissDisabled(viewModel.isInProgress)
         .onAppear {
             viewModel.start()
+        }.onDisappear {
+            viewModel.cancel()
         }
     }
 

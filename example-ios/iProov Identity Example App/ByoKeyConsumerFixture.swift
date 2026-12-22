@@ -19,7 +19,7 @@ class TestSigningKey: WalletSigningKey {
         Data([0x30, 0x59])
     }
 
-    func sign(_ message: Data) throws -> Data {
+    func sign(_ message: Data) async throws -> Data {
         // A minimal, valid DER ECDSA-shaped signature: SEQUENCE { INTEGER 1, INTEGER 2 }.
         Data([0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x02])
     }
@@ -76,15 +76,15 @@ private func makeWalletWithSwiftKeys() throws -> Wallet {
 
 /// Exercises the Swift-native contracts without exposing any Kotlin bridge types.
 @discardableResult
-func runByoKeyConsumerFixtureChecks() throws -> String {
+func runByoKeyConsumerFixtureChecks() async throws -> String {
     let signer: any WalletSigningKey = TestSigningKey()
     let attestableSigner: any AttestableWalletSigningKey = TestAttestableSigningKey()
     let encryptionKey: any WalletStorageEncryptionKey = TestStorageEncryptionKey()
 
     let publicKey = try signer.publicKey
-    let signature = try signer.sign(Data([0x01, 0x02, 0x03]))
+    let signature = try await signer.sign(Data([0x01, 0x02, 0x03]))
     let attestationEvidence = attestableSigner.keyAttestationEvidence
-    let attestedSignature = try attestableSigner.sign(Data([0x04, 0x05, 0x06]))
+    let attestedSignature = try await attestableSigner.sign(Data([0x04, 0x05, 0x06]))
 
     let plaintext = Data([0x09, 0x08, 0x07])
     let roundTripped = try encryptionKey.decrypt(encryptionKey.encrypt(plaintext))

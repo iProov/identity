@@ -1,6 +1,7 @@
 # Errors at the Apple boundary
 
-The SDK uses Kotlin 2.2.21 and exports an Objective-C framework for Swift consumers on iOS 16 and later.
+The SDK exports an Objective-C framework for Swift consumers on iOS 16 and later.
+The [version catalog](../gradle/libs.versions.toml) pins the Kotlin compiler used to build it.
 
 ## Follow the existing contracts
 

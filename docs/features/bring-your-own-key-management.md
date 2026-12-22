@@ -25,7 +25,7 @@ interface KeyPair : ResettableKey {
     fun getJwk(): EllipticCurvePublicKey
     fun getPublicKey(): ByteArray
     fun getKeySecurityLevel(): String = "SECURITY_LEVEL_CUSTOMER"
-    fun sign(data: ByteArray): ByteArray
+    suspend fun sign(data: ByteArray): ByteArray
 }
 
 interface EncryptionKey {
@@ -64,8 +64,6 @@ of these requirements:
 - The SDK always reports an injected signing key to the backend as `SECURITY_LEVEL_CUSTOMER`.
   A caller-supplied `getKeySecurityLevel()` override is ignored. OID4VCI attestation uses the
   explicit values in `KeyAttestationEvidence`.
-- All protocol methods are synchronous. They can call an on-device keystore or secure element but
-  cannot wait for a remote HSM.
 
 An incompatible JWK fails immediately with `InvalidSigningKeyException`. Its message identifies
 the rejected field and required value.
@@ -90,7 +88,7 @@ class CompanySigningKey : AttestableKeyPair {
     )
 
     override fun getPublicKey(): ByteArray = companyKeys.publicKeySpkiDer()
-    override fun sign(data: ByteArray): ByteArray = companyKeys.signEs256Der(data)
+    override suspend fun sign(data: ByteArray): ByteArray = companyKeys.signEs256Der(data)
 
     // Injected signing keys are caller-managed.
     override fun reset() = Unit
@@ -130,7 +128,7 @@ final class CompanySigningKey: AttestableWalletSigningKey {
         }
     }
 
-    func sign(_ message: Data) throws -> Data {
+    func sign(_ message: Data) async throws -> Data {
         try companyKeys.signES256DER(message)
     }
 

@@ -18,7 +18,13 @@ class AddDocumentViewModel: ObservableObject {
     @Published var failure: AlertDialog? = nil
     @Published var offerSheet: CredentialOfferSheetState? = nil
     @Published var isScanningCredentialOffer = false
+    /// The last face check's portrait offers that the user hasn't opened yet. They are listed, never presented unasked.
+    @Published private(set) var portraitOffers: [PortraitOffer] = []
+    /// The portrait offer being fetched after the user tapped it.
+    @Published private(set) var resolvingPortraitOffer: PortraitOffer?
+    @Published private(set) var isPresentationActive = false
 
+    private(set) var portraitFetch: Task<Void, Never>?
     private let wallet = WalletFactory.shared.instance!
     private let loginRequest: LoginRequest?
     private let initialCredentialOfferUri: String?
@@ -175,6 +181,65 @@ class AddDocumentViewModel: ObservableObject {
     func presentOffer(_ offer: RespondableCredentialOffer) {
         failure = nil
         offerSheet = CredentialOfferSheetState(offer: offer)
+    }
+
+    // MARK: - Portrait Match and Proof of Presence
+
+    func queuePortraitOffers(_ offers: [PortraitOffer]) {
+        cancelPortraitFetch()
+        portraitOffers = offers
+    }
+
+    func setPresentationActive(_ active: Bool) {
+        guard active != isPresentationActive else { return }
+        isPresentationActive = active
+        if active { cancelPortraitFetch() }
+    }
+
+    /// A deep link takes priority over a fetch. Keep the offer available for another tap.
+    func cancelPortraitFetch() {
+        guard let portraitFetch else { return }
+        portraitFetch.cancel()
+        self.portraitFetch = nil
+        resolvingPortraitOffer = nil
+        isLoading = false
+    }
+
+    func openPortraitOffer(_ portraitOffer: PortraitOffer) {
+        guard !isPresentationActive, !isLoading, offerSheet == nil,
+              portraitOffers.contains(where: { $0 === portraitOffer }) else { return }
+        resolvingPortraitOffer = portraitOffer
+        isLoading = true
+        failure = nil
+        portraitFetch = Task { [weak self] in
+            let result: Result<RespondableCredentialOffer, Error>
+            do {
+                result = .success(try await portraitOffer.resolve())
+            } catch {
+                result = .failure(error)
+            }
+            guard let self, !Task.isCancelled else { return }
+            portraitFetch = nil
+            resolvingPortraitOffer = nil
+            isLoading = false
+            guard !isPresentationActive, offerSheet == nil else { return }
+            switch result {
+            case .success(let offer):
+                portraitOffers.removeAll { $0 === portraitOffer }
+                presentOffer(offer)
+            case .failure(is CancellationError):
+                break
+            case .failure:
+                failure = AlertDialog(
+                    title: "Failed to resolve credential offer",
+                    message: "Try again or repeat the face check if the offer has expired."
+                )
+            }
+        }
+    }
+
+    deinit {
+        portraitFetch?.cancel()
     }
 
     func toggleCredentialSelection(id: UUID) {

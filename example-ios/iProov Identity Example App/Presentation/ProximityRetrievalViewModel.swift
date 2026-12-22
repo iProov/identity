@@ -27,7 +27,7 @@ class ProximityRetrievalViewModel: ObservableObject {
     private var session: ProximityRetrievalSession?
     private var collectTask: Task<Void, Never>?
     // Kept so cancel() can stop the Kotlin collection; cancelling the Swift Task doesn't.
-    private var events: FlowWrapper<ProximityRetrievalEvent>?
+    private var states: FlowWrapper<ProximityRetrievalState>?
 
     init(source: RetrievalEngagementSource) {
         self.source = source
@@ -108,40 +108,43 @@ class ProximityRetrievalViewModel: ObservableObject {
                 )
             }
             
-            let events = session?.events
-            self.events = events
+            let state = session?.state
+            self.states = state
             collectTask = Task {
-                guard let events else { return }
+                guard let states else { return }
                 
-                events.collect(
-                    onEach: { event in
+                states.collect(
+                    onEach: { [weak self] event in
                         Task { @MainActor in
+                            guard let self else { return }
                             switch event {
-                            case is ProximityRetrievalEvent.EngagementQrDecoding:
+                            case is ProximityRetrievalState.EngagementQrDecoding:
                                 self.state = .decoding
-                            case is ProximityRetrievalEvent.EngagementNfcRequestingTag:
+                            case is ProximityRetrievalState.EngagementNfcRequestingTag:
                                 self.state = .requestingTag
-                            case is ProximityRetrievalEvent.EngagementNfcCompleted:
+                            case is ProximityRetrievalState.EngagementNfcCompleted:
                                 self.state = .connecting
-                            case is ProximityRetrievalEvent.Connecting:
+                            case is ProximityRetrievalState.Connecting:
                                 self.state = .connecting
-                            case is ProximityRetrievalEvent.SendingRequest:
+                            case is ProximityRetrievalState.SendingRequest:
                                 self.state = .sendingRequest
-                            case is ProximityRetrievalEvent.WaitingForResponse:
+                            case is ProximityRetrievalState.WaitingForResponse:
                                 self.state = .waitingForResponse
-                            case is ProximityRetrievalEvent.ProcessingResponse:
+                            case is ProximityRetrievalState.ProcessingResponse:
                                 self.state = .processingResponse
-                            case let completed as ProximityRetrievalEvent.Completed:
+                            case let completed as ProximityRetrievalState.Completed:
                                 self.state = .completed(completed.response)
-                            case let error as ProximityRetrievalEvent.Error:
-                                self.state = .error(error.message)
+                            case let error as ProximityRetrievalState.Failure:
+                                self.state = .error(error.error)
                             default:
                                 break
                             }
                         }
                     },
-                    onError: { error in
+                    onError: { [weak self] error in
                         Task { @MainActor in
+                            guard let self, self.session != nil else { return }
+                            
                             self.state = .error(error.localizedDescription)
                         }
                     })
@@ -152,9 +155,9 @@ class ProximityRetrievalViewModel: ObservableObject {
     }
 
     func cancel() {
-        // Stop collecting first, so the close ends the session without a final Error.
-        events?.cancel()
-        events = nil
+        // Stop collecting before closing, or the session's own Failure(Closed) would show as an error.
+        states?.cancel()
+        states = nil
         collectTask?.cancel()
         let sessionToClose = session
         session = nil

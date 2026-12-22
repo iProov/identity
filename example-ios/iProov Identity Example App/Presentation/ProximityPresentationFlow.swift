@@ -65,7 +65,6 @@ final class ProximityPresentationViewModel: ObservableObject {
     private let wallet = WalletFactory.shared.instance!
     private var session: ProximityPresentationSession?
     private var collectTask: Task<Void, Never>?
-    private var presentationCompleted = false
     private var lastOutcome: Completion = .shared
     // Guards against starting a second session on the same view model (e.g. if onAppear
     // re-fires after a system permission alert) — a stray second engagement would time
@@ -106,7 +105,6 @@ final class ProximityPresentationViewModel: ObservableObject {
         }
 
         started = true
-        presentationCompleted = false
         state = .generatingEngagement
 
         Task {
@@ -127,7 +125,7 @@ final class ProximityPresentationViewModel: ObservableObject {
             // The flow's callbacks arrive off the main thread, so hop to the MainActor
             // before touching @Published state. (Terminal ordering is made safe by the
             // `presentationCompleted` guard in handle(), not by event arrival order.)
-            session.events.collect(
+            session.state.collect(
                 onEach: { [weak self] event in
                     guard let event else { return }
                     Task { @MainActor in self?.handle(event) }
@@ -137,7 +135,7 @@ final class ProximityPresentationViewModel: ObservableObject {
                         guard let self else { return }
                         // The flow itself threw (rare — the SDK normally emits a Failure
                         // event). Don't overwrite an already-shown terminal state.
-                        if !self.presentationCompleted, !self.isTerminal {
+                        if !self.isTerminal {
                             self.state = .failure(
                                 headline: "Something went wrong",
                                 message: error.localizedDescription)
@@ -154,48 +152,56 @@ final class ProximityPresentationViewModel: ObservableObject {
         }
     }
 
-    private func handle(_ event: ProximityPresentationEvent) {
-        switch event {
-        case is ProximityPresentationEvent.EngagementGenerating:
-            // Don't clobber the QR if this arrives after QrEngagementReady.
-            if case .showingQr = state {} else { state = .generatingEngagement }
+    private func handle(_ sessionState: ProximityPresentationState) {
+        switch sessionState {
+        case is ProximityPresentationState.EngagementGenerating:
+                // Don't clobber the QR if this arrives after QrReady.
+                if case .showingQr = state {} else { state = .generatingEngagement }
 
-        case let e as ProximityPresentationEvent.EngagementQrReady:
-            state = .showingQr(e.payload.mdocUri)
+            case let currentState as ProximityPresentationState.EngagementQrReady:
+                state = .showingQr(currentState.payload.mdocUri)
 
-        case is ProximityPresentationEvent.Connecting:
-            // Keep the QR on screen while advertising; only move on once connected.
-            if case .showingQr = state {} else { state = .connecting }
+            case is ProximityPresentationState.Connecting:
+                // Keep the QR on screen while advertising; only move on once connected.
+                if case .showingQr = state {} else { state = .connecting }
 
-        case is ProximityPresentationEvent.Connected,
-            is ProximityPresentationEvent.CreatingSession,
-            is ProximityPresentationEvent.SessionCreated:
-            state = .awaitingRequest
+            case is ProximityPresentationState.Connected,
+                 is ProximityPresentationState.CreatingSession,
+                 is ProximityPresentationState.SessionCreated:
+                state = .awaitingRequest
 
-        case let e as ProximityPresentationEvent.RequestReceived:
-            beginConsent(e.request)
+            case let currentState as ProximityPresentationState.RequestReceived:
+                //One request at a time (ISO 18013-5 §9.1.1.4 step 3); several documents are in currentState.request.docRequests.
+                beginConsent(currentState.request)
 
-        case is ProximityPresentationEvent.PresentationSent:
-            presentationCompleted = true
-            state = .completed(lastOutcome)
+            case is ProximityPresentationState.PresentationSent:
+                if !isTerminal { state = .sending }
 
-        case is ProximityPresentationEvent.Disconnected:
-            // A disconnect after a successful share is the expected teardown. Before
-            // sharing it means the session ended without completing — a failure, not
-            // a success (e.g. the reader timed out and terminated).
-            if !presentationCompleted {
-                state = .failure(
-                    headline: "Session ended",
-                    message: "The session ended before your credentials were shared.")
-            }
+            case let currentState as ProximityPresentationState.Disconnected:
+                guard !isTerminal else { break }
+                if currentState.responseSent {
+                    state = .completed(lastOutcome)
+                } else {
+                    state = .failure(headline: "Session ended", message: "The session ended before your credentials were shared.")
+                }
 
-        case let e as ProximityPresentationEvent.Failure:
-            if !presentationCompleted {
-                state = .failure(headline: "Something went wrong", message: e.error)
-            }
-
-        default:
-            break
+            case let currentState as ProximityPresentationState.Failure:
+            // Closed is our own close() (decline or cancel); the screen already shows its outcome.
+                if currentState.reason != .closed, !isTerminal {
+                    state = .failure(headline: headline(for: currentState.reason), message: currentState.error)
+                }
+            
+                default:
+                    break   // NFC states: this example presents by QR only
+                }
+    }
+    
+    private func headline(for reason: ProximityPresentationFailureReason) -> String {
+        switch reason {
+        case .timeout: return "Timed out"
+        case .bleconnectionfailed, .connectionlost: return "Connection lost"
+        case .readernottrusted: return "Reader not trusted"
+        default: return "Something went wrong"
         }
     }
 
@@ -317,7 +323,6 @@ final class ProximityPresentationViewModel: ObservableObject {
     func decline() {
         guard case .consent = state else { return }
         // Cancelling the Swift task doesn't stop the Kotlin collector, so the closed session's own Failure must be ignored.
-        presentationCompleted = true
         state = .completed(.nothingShared)
         cancel()
     }

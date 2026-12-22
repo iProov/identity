@@ -179,7 +179,8 @@ class RegisteredViewModel: ObservableObject {
 
     func verify(
         _ credential: LegacyCredential,
-        onCredentialOffer: @escaping @MainActor (RespondableCredentialOffer) -> Void
+        onCredentialOffer: @escaping @MainActor (RespondableCredentialOffer) -> Void,
+        onPortraitOffers: @escaping @MainActor ([PortraitOffer]) -> Void = { _ in }
     ) {
         guard faceVerification == nil else { return }
         guard credential.canVerifyFace else {
@@ -188,6 +189,7 @@ class RegisteredViewModel: ObservableObject {
         }
 
         isLoading = true
+        onPortraitOffers([]) // those of an earlier face check no longer count
         do {
             let events = try wallet.addFaceVerification(credential: credential, loginRequest: nil, options: nil)
             faceVerification = events
@@ -199,6 +201,7 @@ class RegisteredViewModel: ObservableObject {
                         alert = AlertDialog(title: "Verification Failed", message: error.message)
                     } else if let completed = event as? VerificationEvent.Completed {
                         isCompletingFaceVerification = true
+                        onPortraitOffers(completed.portraitOffers)
                         if let offer = completed.offer {
                             alert = nil
                             faceVerificationRefresh = Task { [weak self, wallet] in
@@ -207,7 +210,7 @@ class RegisteredViewModel: ObservableObject {
                                     guard let self, self.faceVerification === events else { return }
                                     self.applyCredentials(snapshot)
                                     self.cancelFaceVerification()
-                                    print("Face verification returned a credential offer")
+                                    print("Face verification returned a legacy offer")
                                     onCredentialOffer(offer)
                                 } catch {
                                     guard let self, self.faceVerification === events else { return }
@@ -218,7 +221,7 @@ class RegisteredViewModel: ObservableObject {
                             }
                         } else {
                             cancelFaceVerification()
-                            print("Face verification completed without a credential offer")
+                            print("Face verification completed without a legacy offer")
                             alert = AlertDialog(
                                 title: "Verification Successful",
                                 message: "You have successfully verified your identity"

@@ -1,4 +1,4 @@
-# iProov Identity SDK v0.6.1
+# iProov Identity SDK v0.6.3
 
 The iProov Identity SDK enables you to create an iProov Identity wallet within your Android, iOS or Kotlin Multiplatform
 app.
@@ -13,10 +13,12 @@ app.
 
 - iOS: 16.0+
 - Android: API Level 26+ (DC API requires Android 14+)
-- Kotlin Multiplatform: 2.2.0+
+- Kotlin: 2.3.0+ for Android-only projects, 2.4.0+ for Kotlin Multiplatform
 - Xcode: 26+ (required for building iOS targets)
 - iProov Biometrics SDK, which the Identity SDK depends on but doesn't embed: Android 11.1.x (11.1.1 is resolved
   transitively), iOS 13.x from 13.1.0 (SwiftPM and CocoaPods both allow >= 13.1.0, < 14). Stay on these major versions.
+
+Upgrading from 0.6.1? Check the [breaking changes](docs/release-notes.md#upgrading-from-061) before updating.
 
 ## Concepts and terminology
 
@@ -30,7 +32,7 @@ which describes the core functionality of the SDK:
   associated with those credentials. You will only have one wallet for your entire app.
 
 - **Credential** - a credential is an encapsulation of information issued, by an OID4VCI 1.0 compliant issuer, in a
-  specific format. Supported formats are `mso_mdoc` and `vc+sd-jwt`.
+  specific format. Supported formats are `mso_mdoc` and `dc+sd-jwt`.
 
 - **LegacyCredential** - a legacy credential is a piece of information about a user. LegacyCurrently supported
   credentials are documents (specifically, NFC-enabled passports and ID cards following the ICAO 9303 standard), email
@@ -72,7 +74,7 @@ Please contact [support@iproov.com](mailto:support@iproov.com) with the followin
 
     2. Enter the repository URL for the iProov Identity SDK.
 
-    3. Select your desired version rule (e.g. Up to Next Major Version from `0.6.1`).
+    3. Select your desired version rule (e.g. Up to Next Major Version from `0.6.3`).
 
     4. Add the `identity` library product to your app target.
 
@@ -84,14 +86,18 @@ Please contact [support@iproov.com](mailto:support@iproov.com) with the followin
     <details>
     <summary>Android</summary>
 
+   If your Android Gradle plugin uses built-in Kotlin 2.2, add
+   `id("org.jetbrains.kotlin.android") version "2.3.0" apply false` to the root `plugins` block.
+
    Add the following to your project's `settings.gradle.kts` file:
 
     ```kotlin
     dependencyResolutionManagement {
       repositories {
+          google()
           mavenCentral()
           maven("https://raw.githubusercontent.com/iProov/android/master/maven/")
-          maven("https://raw.githubusercontent.com/iProov/kotlin-multiplatform/master/maven/")
+          maven("https://raw.githubusercontent.com/iProov/kotlin-multiplatform/main/maven/")
           maven("https://raw.githubusercontent.com/iProov/identity/master/maven/")
       }
     }
@@ -101,7 +107,7 @@ Please contact [support@iproov.com](mailto:support@iproov.com) with the followin
 
     ```kotlin
     dependencies {
-      implementation("com.iproov.identity:identity-android:0.6.1")
+      implementation("com.iproov.identity:identity-android:0.6.3")
       implementation("com.iproov.sdk:iproov:11.1.1")
     }
     ```
@@ -124,6 +130,7 @@ Please contact [support@iproov.com](mailto:support@iproov.com) with the followin
           google()
           mavenCentral()
           maven("https://raw.githubusercontent.com/iProov/android/master/maven/")
+          maven("https://raw.githubusercontent.com/iProov/kotlin-multiplatform/main/maven/")
           maven("https://raw.githubusercontent.com/iProov/identity/master/maven/")
       }
     }
@@ -136,7 +143,7 @@ Please contact [support@iproov.com](mailto:support@iproov.com) with the followin
       sourceSets {
           val commonMain by getting {
               dependencies {
-                  implementation("com.iproov.identity:identity:0.6.1")
+                  implementation("com.iproov.identity:identity:0.6.3")
               }
           }
       }
@@ -158,6 +165,15 @@ Please contact [support@iproov.com](mailto:support@iproov.com) with the followin
 
     <details>
     <summary>Android</summary>
+
+   In the Android app module's `build.gradle.kts`, exclude the duplicate OSGi manifest from the SDK's
+   dependencies. This also applies to apps that use the SDK through Kotlin Multiplatform.
+
+    ```kotlin
+    android {
+        packaging.resources.excludes += "/META-INF/versions/9/OSGI-INF/MANIFEST.MF"
+    }
+    ```
 
    On Android, the default storage engine keeps its data in a file encrypted with a key stored in secure hardware, so
    it can't be read on a different device or after a device reset. The SDK keeps that file in the app's
@@ -234,7 +250,7 @@ You can get a reference to the wallet as follows (in this case, pointing to the 
 <summary>Kotlin</summary>
 
 ```kotlin
-val wallet = WalletFactory.getInstance(baseUrl = "https://api.beta-eu.iproov.id")
+val wallet = WalletFactory.getInstance(baseUrl = "https://api.dev-eu.iproov.id")
 ```
 
 </details>
@@ -244,7 +260,7 @@ val wallet = WalletFactory.getInstance(baseUrl = "https://api.beta-eu.iproov.id"
 
 ```swift
 let wallet = try WalletFactory.shared.getInstance(
-    baseUrl: "https://api.beta-eu.iproov.id",
+    baseUrl: "https://api.dev-eu.iproov.id",
     appGroupIdentifier: "group.com.example.wallet",
     isLoggingEnabled: true
 )
@@ -271,6 +287,11 @@ If the wallet hasn't yet been initialized on your device, it will be created for
 > iProov's backend. Before using it for the first time, you must call `register()` below.
 
 ### Trusting credential issuers
+
+For **SD-JWT VC**, the wallet checks the issuer signature before storage. Your issuer must provide the
+signing certificate in the protected `x5c` header. A matching signature alone cannot establish who
+issued the credential. See [SD-JWT VC verification](docs/features/credential-status.md#sd-jwt-vc-verification)
+for supported algorithms, failure results and the limits of this check.
 
 When you create the wallet, tell it which organisations may issue the credentials your app accepts. The wallet uses
 this to check mdoc credentials (mDLs, photo IDs and other ISO mdoc types) in three places:
@@ -326,6 +347,9 @@ that the issuer's Document Signer certificates must carry. Choose it from what s
 | Nothing | `TrustedCertificates(roots, documentSignerKeyUsage = null)` |
 | Another number, for example `1.2.3.4` | `TrustedCertificates(roots, documentSignerKeyUsage = "1.2.3.4")` |
 
+Write the number whenever the certificate shows one. Under `null` the wallet rejects a Document Signer whose extended
+key usage (the number step 1 shows) is marked critical, because it was told there is nothing to check it against.
+
 #### Step 3: Give the rules to the wallet
 
 Put the rules in a `TrustConfiguration`, and pass it to `WalletFactory.getInstance`:
@@ -342,7 +366,7 @@ show no key usage.
 
 ```kotlin
 val wallet = WalletFactory.getInstance(
-    baseUrl = "https://api.beta-eu.iproov.id",
+    baseUrl = "https://api.dev-eu.iproov.id",
     trustConfiguration = TrustConfiguration(
         issuerTrust = IssuerTrustPolicy.TrustedCertificates(mdlRootCertificates),
         issuerTrustByType = mapOf(
@@ -362,7 +386,7 @@ val wallet = WalletFactory.getInstance(
 
 ```swift
 let wallet = try WalletFactory.shared.getInstance(
-    baseUrl: "https://api.beta-eu.iproov.id",
+    baseUrl: "https://api.dev-eu.iproov.id",
     appGroupIdentifier: "group.com.example.wallet",
     isLoggingEnabled: false,
     trustConfiguration: try TrustConfiguration(
@@ -406,6 +430,10 @@ To see which check failed, create the wallet with `isLoggingEnabled = true` and 
   you have the right roots for that `docType` (step 1), and that the `docType` key matches exactly.
 - **`extendedKeyUsage does not include required OID …`** or **`missing extendedKeyUsage extension`**: the issuer is
   right, but its certificate doesn't carry the key usage the rule asks for. Go back to step 2.
+- **`certificate at index … has unsupported critical extension(s) …`**: a certificate in the chain carries a critical
+  extension the wallet doesn't process. If it is `2.5.29.37` at index 0, the rule says `null` but the Document Signer
+  shows a key usage: write its number (step 2). Any other extension, or `2.5.29.37` on a CA certificate, needs the
+  issuer to drop it or mark it non-critical.
 
 > [!NOTE]
 > - Leave `jwksStatusListHosts` empty unless an issuer tells you their status lists are signed with a key published at
@@ -483,7 +511,7 @@ val isRegistered = wallet.isRegistered()
 <summary>Swift</summary>
 
 ```swift
-let isRegistered = wallet.isRegistered()
+let isRegistered = try wallet.isRegistered()
 ```
 
 </details>
@@ -551,10 +579,11 @@ wallet.delete() { error in
 
 </details>
 
-As this makes an API call, this can fail, if there is no internet or the wallet is in an invalid state. Failing the API
-call to revoke the public key will prevent the wallet from resetting the key pair and resetting its local storage.
-
-If you want to reset the wallet regardless, consider catching the exception thrown and call `wallet.destroy()`.
+On a registered wallet, `delete()` always wipes the wallet locally, even when the server revoke fails with a network,
+HTTP or attestation error (for example with no internet, or when the stored key can no longer sign the request). Those
+failures are logged through the SDK `Logger` at error level, not thrown, so the caller can't tell from `delete()` that
+the revoke failed. Any other error is thrown after the wipe, as are the errors `destroy()` throws. On a wallet that
+isn't registered, `delete()` throws `WalletNotRegisteredException` and wipes nothing.
 
 ### Destroying the wallet
 
@@ -759,7 +788,7 @@ do {
 <summary>Kotlin, an mDL received by the proximity reader</summary>
 
 ```kotlin
-is ProximityRetrievalEvent.Completed -> event.response.documents.forEach { document ->
+is ProximityRetrievalState.Completed -> state.response.documents.forEach { document ->
     // The same summary as credential.getVerificationSummary(), so the same badge applies
     val summary = document.getVerificationSummary()
     showBadge(summary.concluded) // VALID, REVOKED, EXPIRED, INDETERMINATE, ...
@@ -822,10 +851,9 @@ Deleting a credential removes both the credential record and any claims associat
 
 ### Handling OID4VCI credential offers
 
-Whenever you add a document, complete a face verification, or consume a `credential_offer` URI, the Identity SDK
-returns a `RespondableCredentialOffer`. This object contains the issuer metadata and the list of
-`CredentialDescriptor`s that can be issued. Present this information to the user, then accept the offer to retrieve and
-store the selected credentials.
+When you add a document, [verify a face](#verifying-a-face-against-a-document) or open a `credential_offer` URI,
+the SDK can return a `RespondableCredentialOffer`. This contains the issuer metadata and a list of
+`CredentialDescriptor`s. Show these to the user, then accept the offer to retrieve and store the selected credentials.
 
 <details>
 <summary>Kotlin</summary>
@@ -892,8 +920,6 @@ if let immediate = result as? IssuanceResultImmediate {
 
 > [!NOTE]
 > `TransactionCodeChallenge.details` describes how to prompt the user (numeric vs text, length, optional description).
-> Both document and face verification flows surface `RespondableCredentialOffer` objects in their completion callbacks—
-> see the sections below for integration points.
 
 ### Authorization code flow
 
@@ -1014,16 +1040,11 @@ code entry points so SDK consumers are aware of the current scope:
   it will be reported as an error in `IssuanceSummary.errors` with code `deferred_not_supported`.
 - **iOS App Attestation** for Proof of Possession is not yet implemented. The SDK passes `nil` for
   the `clientAttestationPoPBuilder` parameter.
-- **Remote / asynchronous signing** is not supported. `KeyPair.sign` is synchronous because
-  credential issuance signs proofs through a synchronous signer, so a bring-your-own signing key
-  must sign in-process (e.g. a secure element); server-side or HSM signing that awaits a network
-  call is out of scope.
 - **Trusted authority matching** in DCQL queries compares against the issuer name. A full trust
   store with certificate chain verification is planned but not yet implemented.
-- **One authorization code flow at a time.** An in-flight request's PKCE and issuer state is held in
-  memory. Calling `authorize()` again supersedes the previous request, and completing the superseded
-  one fails with an `invalid_state` error. A request cannot be resumed if the app is killed during
-  the browser round trip.
+- **One authorization code flow at a time.** Resolving another offer keeps the current request active.
+  Calling `authorize()` again supersedes it. Completing a superseded request or completing the same
+  request twice fails with `invalid_state`. If the app is killed during authorization, start again.
 - **One OAuth client registration per wallet.** `OID4VCIClientConfiguration` is fixed when
   the wallet is created, which is what the specs ask for: HAIP 1.0 §4.4 requires `client_id` to be
   the `sub` of the Wallet Attestation, and OID4VCI 1.0 §15.4.4 requires that value to identify the
@@ -1213,6 +1234,11 @@ documents are recognizable by the following symbol:
 
 You can start to add a document either by passing the MRZ (in TD1, TD2 or TD3 formats - typically obtained via an
 optical scan), or by passing the document number, date of birth and date of expiry of the document (in YYMMDD format).
+
+If the wallet already holds an unexpired mDL issued from the same document, `addDocument…` throws
+`CredentialAlreadyExistsException` before anything is sent, so the user doesn't read the chip for nothing. Its `source`
+is the held mDL's `CredentialMetadata.uuid`: to renew the credential, delete that mDL with `deleteCredential(metadata)`
+first. In Swift, the exception is `(error as NSError).kotlinException as? CredentialAlreadyExistsException`.
 
 In response, you will receive a `DocumentChallenge` object. You can read the `DocumentChallenge` to obtain the BAC (
 Basic Access Control) key (`bacKey`) which is used to read the NFC chip. You will also receive an 8-byte Active
@@ -1476,9 +1502,12 @@ val challenge = wallet.addDocumentWithFields(
     nfcServiceRead = true,
 )
 val token = challenge.nfcServiceReadToken ?: return readOnDevice(challenge)
-val result = reader.performRead(ReaderSession(token, accessKey = AccessKey.BacKey(challenge.bacKey)))
-val completionCode = result.completionCode ?: return startOver() // the read didn't complete
-val offer = challenge.respond.withNfcServiceRead(completionCode)
+val result = try {
+    reader.performRead(ReaderSession(token, accessKey = AccessKey.BacKey(challenge.bacKey)))
+} catch (e: NfcPassportReaderError) {
+    return startOver() // the read didn't complete
+}
+val offer = challenge.respond.withNfcServiceRead(result.completionCode)
 ```
 
 </details>
@@ -1496,17 +1525,23 @@ let challenge = try await wallet.addDocumentWithFields(
     nfcServiceRead: true
 )
 guard let token = challenge.nfcServiceReadToken else { return try await readOnDevice(challenge) }
-let session = try ReaderSession(token: token, accessKey: .mrz(bacKey: challenge.bacKey))
-let result = try await reader.performRead(session: session)
-guard let completionCode = result.completionCode else { return try await startOver() } // the read didn't complete
-let offer = try await challenge.respond!.withNfcServiceRead(completionCode: completionCode.value)
+let result: ReadResult
+do {
+    let session = try ReaderSession(token: token, accessKey: .bacKey(challenge.bacKey))
+    result = try await NFCDocumentReader().performRead(session: session)
+} catch is NFCPassportReaderError {
+    return try await startOver() // the read didn't complete
+}
+let offer = try await challenge.respond!.withNfcServiceRead(completionCode: result.completionCode)
 ```
 
 </details>
 
-Start the read within about 5 minutes and call `withNfcServiceRead` within about 10 minutes of `addDocument…`. If
-the read doesn't end with a completion code, start again from `addDocument…`. Never log the token or the completion
-code. The platform's errors arrive as `ApiException.HttpError`; dispatch on `statusCode`:
+Start the read within about 5 minutes and call `withNfcServiceRead` within about 10 minutes of `addDocument…`. A failed
+read throws instead of returning a completion code. Treat the token as spent after any failure, even a transient one,
+and start again from `addDocument…`, which gets a new token. Before calling `addDocument…`, check that the device can
+read NFC (`iProovNFC.isAvailable` on iOS, `iProovNFC.availability(context)` on Android), so you don't use up a token
+on a phone that can't read the chip. Never log the token or the completion code. The platform's errors arrive as `ApiException.HttpError`; dispatch on `statusCode`:
 
 | Status | Meaning                                                    | What to do                                                    |
 |--------|------------------------------------------------------------|---------------------------------------------------------------|
@@ -1550,31 +1585,26 @@ let mrtd = MrtdData.fromDtcVc(dtc)
 
 ### Verifying a face against a document
 
-Once an identity credential has been added, you can verify a user's face against it, using
-the iProov Biometrics SDK [Android](https://github.com/iProov/android) or [iOS](https://github.com/iProov/ios) which is
-integrated into the Identity SDK SDK.
+To verify a user's face against an MRTD identity credential, call `credential.verifyFace()` or pass the credential
+to `wallet.addFaceVerification()`. The Identity SDK uses the iProov Biometrics SDK for
+[Android](https://github.com/iProov/android) or [iOS](https://github.com/iProov/ios) and returns a flow of events.
 
 > [!NOTE]
-> If you need to get a reference to the document, you can use `getCredentials()` to find the document you're looking
-> for.
-
-To add a user's face to an MRTD identity credential call either `credential.verifyFace()`
-or `wallet.addFaceVerification()` (passing the MRTD identity credential) which will automatically handle for you the
-face verification journey using iProov Genuine Presence Assurance™.
-
-Events will be fired to your app from a Flow, which you need to handle in your app.
+> Use `wallet.getLegacyCredentials()` to find the MRTD identity credential in the wallet.
 
 <details>
 <summary>Kotlin</summary>
 
 ```kotlin
 // In a coroutine scope
-val events = document.verifyFace()
+val events = credential.verifyFace()
 
 events.collect { event ->
-    when (event) {
-        /* Handle events */
+    if (event is VerificationEvent.Completed) {
+        event.offer?.let { handleOffer(it) }
+        showPortraitOffers(event.portraitOffers)
     }
+    // Handle other events
 }
 ```
 
@@ -1584,12 +1614,20 @@ events.collect { event ->
 <summary>Swift</summary>
 
 ```swift
-let events = wallet.addFaceVerification(credential: credential, loginRequest: nil)
+let events = try wallet.addFaceVerification(credential: credential, loginRequest: nil, options: nil)
 
 events.collect(onEach: { event in
-    print(event) // Handle the event
+    if let completed = event as? VerificationEvent.Completed {
+        Task { @MainActor in
+            if let offer = completed.offer {
+                await handle(offer: offer)
+            }
+            showPortraitOffers(completed.portraitOffers)
+        }
+    }
+    // Handle other events
 }, onError: { error in
-    print(error) // Handle the error
+    // Handle the error
 })
 ```
 
@@ -1604,24 +1642,38 @@ events.collect(onEach: { event in
 | `VerificationEvent.Canceled`     | `IProovEventCanceled`   | iProov scan was canceled by the user                              |
 | `VerificationEvent.Loading`      | `IProovEventSuccess`    | iProov scan completed successfully                                |
 | `VerificationEvent.Error`        | `IProovEventFailure`    | iProov scan failed liveness checks or an error; `feedbackCodes` holds iProov's codes for a failed scan |
-| `CompletedFaceVerificationEvent` | N/A                     | The face verification has succeeded & new claims have been issued |
+| `VerificationEvent.Completed`    | N/A                     | Face verification succeeded and new claims have been issued        |
 
 For more details on iProov Biometrics SDK events, [see here](https://github.com/iproov/android#get-started).
 
-When you receive `VerificationEvent.Completed`, check the embedded `offer` and follow the
-[Handling OID4VCI credential offers](#handling-oid4vci-credential-offers) guidance to accept any newly issued
-credentials:
+When you receive `VerificationEvent.Completed`, handle `offer` if present, then let the user choose from
+`portraitOffers`. Face verification can succeed without any offers.
+
+#### Portrait Match and Proof of Presence
+
+If the wallet holds a Photo ID (`org.iso.23220.photoid.1`) for the same document, the platform can offer the
+following credentials. Both are bound to the same wallet key as the Photo ID.
+
+| `PortraitOffer.Type` | Credential type                  | Description                                                 |
+|----------------------|----------------------------------|-------------------------------------------------------------|
+| `PORTRAIT_MATCH`     | `com.iproov.portrait_match.1`    | The user's face matched the portrait on the Photo ID        |
+| `PORTRAIT_PRESENCE`  | `com.iproov.portrait_presence.1` | A short-lived match for a specific re-verification request  |
+
+> [!IMPORTANT]
+> If your app uses the `face_verified` or `face_present` credential, handle `portraitOffers` when upgrading.
+> On platforms that support portrait offers, `offer` is `null` after `wallet.addFaceVerification()` or
+> `credential.verifyFace()`, even if `portraitOffers` is empty. The platform still issues the usual face claims.
+
+Call `resolve()` on the offer the user selects to get a `RespondableCredentialOffer`. Follow
+[Handling OID4VCI credential offers](#handling-oid4vci-credential-offers) to accept it. If the offer expires,
+the face verification is still valid.
 
 <details>
 <summary>Kotlin</summary>
 
 ```kotlin
-events.collect { event ->
-    when (event) {
-        is VerificationEvent.Completed -> event.offer?.let { handleOffer(it) }
-        // ...existing handling
-    }
-}
+val offer = portraitOffer.resolve()
+handleOffer(offer)
 ```
 
 </details>
@@ -1630,19 +1682,24 @@ events.collect { event ->
 <summary>Swift</summary>
 
 ```swift
-events.collect(onEach: { event in
-    if let completed = event as? VerificationEventCompleted, let offer = completed.offer {
-        Task {
-            await handle(offer: offer)
-        }
-    }
-    // ...existing handling
-}, onError: { error in
-    // Handle error
-})
+let offer = try await portraitOffer.resolve()
+await handle(offer: offer)
 ```
 
 </details>
+
+To receive offers during re-verification, pass the login request to `wallet.addFaceVerification()`.
+The `SelectiveDisclosureProvider` in `identity-components` does not forward these offers.
+
+Use `wallet.getSourcePhotoId(credential)` to find the original Photo ID's metadata. It returns `null` if the wallet
+no longer holds that copy.
+
+If an offer is missing, check the `[Portrait]` log entries. The SDK continues without a Photo ID if the
+asynchronous storage lookup takes longer than five seconds.
+
+> [!IMPORTANT]
+> Treat any face image in `validation_frame` as sensitive. A credential marked `trust_framework = iproov_demo`
+> comes from a demo document and cannot prove a face match.
 
 #### Customizing the face scan
 
@@ -1652,8 +1709,8 @@ You can customize the face scan experience by passing iProov SDK options when ve
 <summary>Kotlin</summary>
 
 ```kotlin
-val events = document.verifyFace(
-    options = IproovOptions(title = "Hello World")
+val events = credential.verifyFace(
+    options = IproovOptions().apply { title = "Verify your identity" }
 )
 ```
 
@@ -2053,9 +2110,9 @@ Version of OID4VP Supported: `1.0.0`
 
 | Verification method      | Prefix                   | Supported |
 |--------------------------|--------------------------|-----------|
-| Pre-registered (default) | N/A (None)               | [x]       |
-| X509 SAN DNS             | x509_san_dns             | [ ]       |
-| X509 HASH                | x509_hash                | [ ]       |
+| Pre-registered (default) | N/A (None)               | [ ]       |
+| X509 SAN DNS             | x509_san_dns             | [x]       |
+| X509 HASH                | x509_hash                | [x]       |
 | DID                      | decentralized_identifier | [ ]       |
 | Verifier Attestation     | verifier_attestation     | [ ]       |
 | OpenID Federation        | openid_federation        | [ ]       |
@@ -2063,7 +2120,7 @@ Version of OID4VP Supported: `1.0.0`
 
 ### Credential Query
 
-We only support `DCQL` (Digital Credential Query Lanaguage) queries in the authorization requests.
+We only support `DCQL` (Digital Credential Query Language) queries in the authorization requests.
 
 > [!TIP]
 > We support adding manadatory credentials for the `org.iso.18013.5.1.mDL` docType so if no claims are queried all
@@ -2109,10 +2166,25 @@ Both example apps use a **Decline** action, wait for the attempt to finish, and 
 Compose integrations can use the `PresentationRequestSheetProvider` overload with `onDeclined` to handle its
 `Result<PresentationOutcome.Success>` separately from credential sharing, including notification failures.
 
-Invalid `direct_post` requests are rejected locally without posting a protocol error to `response_uri`.
-Verifier authentication in this flow remains incomplete.
-Automatic `invalid_request` notifications require an authenticated verifier and permitted response URI first.
-This is an OpenID4VP conformance limitation.
+### Refused presentation requests
+
+`getPresentationRequest` throws one of these before the user sees anything:
+
+- `OID4VPError.InvalidAuthorizationRequestDescriptor` for a bad link, such as a `request_uri` that isn't HTTPS.
+- `OID4VPError.InvalidAuthorizationRequest` for a bad Request Object, such as a `direct_post` or `direct_post.jwt`
+  `response_uri` that isn't HTTPS.
+
+If the request's signature is trusted and its `response_uri` is HTTPS, the wallet also tells the verifier about two problems:
+
+| Request contains                                   | Error sent to `response_uri` |
+|----------------------------------------------------|------------------------------|
+| `redirect_uri` with a `direct_post` response mode  | `invalid_request`            |
+| `transaction_data`, which the SDK does not support | `invalid_transaction_data`   |
+
+- The app gets the same exception whether or not the error is delivered. An unanswered error delays it by up to 30 seconds.
+- Other refusals stay local, including `transaction_data` that isn't an array of strings. This is an OpenID4VP
+  conformance limitation.
+- If the verifier answers an error with a `redirect_uri`, the app doesn't receive it.
 
 ### Digital Credentials API (Android)
 
@@ -2187,7 +2259,8 @@ if (wallet.isDCApiAvailable()) {
 1. A website calls the Digital Credentials API in the browser via `navigator.credentials.get()`
 2. Android shows the system credential picker with registered credentials
 3. The user selects a credential; Android launches `CredentialSelectionActivity`
-4. The SDK processes the request, builds a VP token, and returns the response to the browser
+4. For SD-JWT, the SDK asks the user to confirm the [requested and additional fields](docs/features/digital-credentials-api.md#request-handling)
+5. The SDK builds the VP token and returns the response to the browser
 
 > [!TIP]
 > `CredentialSelectionActivity` is provided by the SDK and handles the full flow automatically (request parsing,
@@ -2319,7 +2392,9 @@ themselves.
 > the app. The default `EnforceIfPresent` rejects any signed reader whose chain does not reach its
 > `certificates`, so production apps must supply their reader CA roots. `DoNotEnforce` with no roots is for
 > development only; with roots it accepts every reader and still reports in `readerAuth` whether a signing
-> reader chains to them, for a consent screen that warns rather than blocks.
+> reader chains to them, for a consent screen that warns rather than blocks. A signed reader whose chain carries a
+> critical X.509 extension the SDK does not process, or whose names fall outside a CA's name constraints, is
+> `ReaderAuth.Untrusted`, so the enforcing policies reject it.
 
 #### Checking availability
 
@@ -2388,18 +2463,21 @@ use (no manual runtime request). See `example-ios`.
 #### Presentation flow (wallet presents to a reader)
 
 1. Call `wallet.startProximityPresentation(PresentationMethod.QrPresentation, config)` to get a `ProximityPresentationSession`.
-2. Collect `session.events` and render the QR from the `QrEngagementReady` event so the reader can scan it
-   (`Engagement.Generating → Engagement.Qr.Ready → Connecting → Connected → CreatingSession → SessionCreated  → RequestReceived → PresentationSent → Disconnected`).
+2. Collect `session.state` and render the QR from the `Engagement.Qr.Ready(payload)` using
+   `payload.mdocUri.` so the reader can scan it
+   (
+   `Engagement.Generating → Engagement.Qr.Ready → Connected → CreatingSession → SessionCreated → RequestReceived → PresentationSent → Disconnected`).
 3. On `RequestReceived`, call `request.match()` to find which stored credentials satisfy the reader's request.
 4. Show selective-disclosure UI, then call `request.respond(disclosed)` with the user's picks. To decline, call `session.close()` instead, which the reader sees as `HolderTerminated`.
-5. `PresentationSent` (success), `Disconnected`, and `Failure` are terminal. Call `session.close()` to cancel.
+5. `Disconnected` and `Failure` are terminal; `Disconnected(responseSent = true)` means the
+   credentials were shared. Call `session.close()` to cancel.
 
 #### Reading flow (wallet reads from a holder)
 
 1. Call `wallet.startProximityRetrieval(uri, requestedDocuments, config)` to get a `ProximityRetrievalSession`.
-2. Collect `session.events` (`Engagement.Qr.Decoding → Connecting → SendingRequest → WaitingForResponse → ProcessingResponse → Completed`).
-3. The `Completed` event carries the received documents. `Error` carries a message and a `ProximityErrorReason`; match on the `reason`, not the message.
-4. Call `session.close()` to cancel. `events` then ends with an `Error` ("Retrieval was closed by the reader"). To end without one, stop collecting first: in Kotlin cancel the collecting coroutine; in Swift keep the `FlowWrapper` from `events` and call its `cancel()` before `close()`, since cancelling a Swift `Task` doesn't stop the collection.
+2. Collect `session.state` (`Engagement.Starting → Engagement.Qr.Decoding → Connecting → SendingRequest → WaitingForResponse → ProcessingResponse → Completed`).
+3. The `Completed` state carries the received documents. `Failure` carries `error`, `cause` and a `ProximityErrorReason`; match on `reason`, not the message. On `NothingDisclosed`, `documentErrors` holds the holder's per-document error codes.
+4. Always call `session.close()` when you're done, to cancel, or when the screen goes away; the session runs until you do. `state` then ends with `Failure` (reason `Closed`) unless the response was already verified. To skip that `Failure`, stop collecting first: in Kotlin cancel the collecting coroutine; in Swift call `cancel()` on the `FlowWrapper` from `state`, since cancelling a Swift `Task` doesn't stop it.
 5. To check a received mDL, call `document.getVerificationSummary()` or `document.resolveStatus()`, as for a held credential. See [Checking a credential's status](#checking-a-credentials-status).
 
 ### Engagement over NFC
@@ -2407,7 +2485,9 @@ use (no manual runtime request). See `example-ios`.
 #### Presentation flow (wallet presents to a reader)
 
 1. Call `wallet.startProximityPresentation(PresentationMethod.NfcPresentation, config)` to get a `ProximityPresentationSession`.
-2. Collect `session.events`. On `Engagement.Nfc.Ready` the HCE service is primed — prompt the user to hold the device to the reader; the reader's tap performs the NDEF handover. Full `ProximityPresentationEvent` sequence:
+2. Collect `session.state`. On `Engagement.Nfc.Ready` the HCE service is primed — prompt the user to
+   hold the device to the reader; the reader's tap performs the NDEF handover. Full
+   `ProximityPresentationState` sequence:
 `Engagement.Generating → Engagement.Nfc.Ready → Engagement.Nfc.Completed → Connecting → Connected → CreatingSession → SessionCreated → RequestReceived → PresentationSent → Disconnected`.
 3. On `RequestReceived`, call `request.match()` to find which stored credentials satisfy the reader's request.
 4. Show selective-disclosure UI, then call `request.respond(disclosed)` with the user's picks. To decline, call `session.close()` instead, which the reader sees as `HolderTerminated`.
@@ -2416,12 +2496,12 @@ use (no manual runtime request). See `example-ios`.
 #### Reading flow (wallet reads from a holder)
 
 1. Enable NFC reader mode, and on tag detection call `wallet.startProximityRetrieval(nfcTag, requestedDocuments)` on Android (or `wallet.startProximityRetrieval(options)` on iOS) to get a `ProximityRetrievalSession`.
-2. Collect `session.events`, the engagement prefix differs by platform, then both converge:
-  - iOS: `Engagement.Nfc.RequestingTag → Engagement.Nfc.Completed → ...`
-  - Android: `Engagement.Nfc.Completed → ... (your app supplies the already-discovered Tag, so no RequestingTag is emitted)`
-  - ...→ `Connecting → SendingRequest → WaitingForResponse → ProcessingResponse → Completed.`
-3. The `Completed` event carries the received documents. `Error` carries a message and a `ProximityErrorReason`; match on the `reason`, not the message.
-4. Call `session.close()` to cancel. `events` then ends with an `Error` ("Retrieval was closed by the reader"). To end without one, stop collecting first: in Kotlin cancel the collecting coroutine; in Swift keep the `FlowWrapper` from `events` and call its `cancel()` before `close()`, since cancelling a Swift `Task` doesn't stop the collection.
+2. Collect `session.state`, the engagement prefix differs by platform, then both converge:
+    - iOS: `Engagement.Starting → Engagement.Nfc.RequestingTag → Engagement.Nfc.Completed → ...`
+    - Android: `Engagement.Starting → Engagement.Nfc.ReadingTag → Engagement.Nfc.Completed → ...` (the handover with your app's `Tag` runs inside the session, so tag errors arrive as `Failure`)
+    - ...→ `Connecting → SendingRequest → WaitingForResponse → ProcessingResponse → Completed`.
+3. `Completed` carries the received documents. `Failure` carries `error`, `cause` and a `ProximityErrorReason`; match on `reason`, not the message. On `NothingDisclosed`, `documentErrors` holds the holder's per-document error codes.
+4. Always call `session.close()` when you're done, to cancel, or when the screen goes away; the session runs until you do. `state` then ends with `Failure` (reason `Closed`) unless the response was already verified. To skip that `Failure`, stop collecting first: in Kotlin cancel the collecting coroutine; in Swift call `cancel()` on the `FlowWrapper` from `state`, since cancelling a Swift `Task` doesn't stop it.
 5. To check a received mDL, call `document.getVerificationSummary()` or `document.resolveStatus()`, as for a held credential. See [Checking a credential's status](#checking-a-credentials-status).
 
 
@@ -2940,6 +3020,12 @@ You can supply either or both when your organization needs to own key management
 
 - Swift custom signing keys implement `WalletSigningKey`; Kotlin custom signing keys implement
   `KeyPair`. Both must use ES256 with a P-256 public key.
+- `sign` is asynchronous (`suspend` in Kotlin, `async throws` in Swift), so it can call a remote
+  HSM or wait for user authentication. Everything else on the key, and the key factory, is
+  synchronous.
+- The SDK sets no time limit on `sign`. Proximity readers and the iOS DC API extension can time out,
+  so set your own timeout.
+- For a remote key, fetch the public key (and any attestation evidence) before creating the wallet.
 - The SDK reports every injected signing key to the backend with
   `keySecurityLevel = SECURITY_LEVEL_CUSTOMER`.
 - Swift custom storage keys for our provided storage engine implement `WalletStorageEncryptionKey`; Kotlin custom storage keys

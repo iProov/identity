@@ -40,7 +40,8 @@ public extension IssuerTrustPolicy.TrustedCertificates {
     }
 
     /// Like `init(certificates:)`, but the Document Signer certificate must carry `documentSignerKeyUsage`
-    /// instead, or no key usage when it is nil.
+    /// instead, or no key usage when it is nil. Under nil a Document Signer that does carry a critical extended
+    /// key usage is rejected, because the wallet has no purpose to check it against; pass its OID instead.
     @_disfavoredOverload
     convenience init(certificates: [Data], documentSignerKeyUsage: String?) {
         self.init(certificates: certificates.map(\.kotlinByteArray), documentSignerKeyUsage: documentSignerKeyUsage)
@@ -80,7 +81,9 @@ public extension VerifierTrustPolicy.SystemAndCertificates {
 }
 
 public extension VerifierTrustPolicy.TrustedCertificates {
-    /// Accepts an OpenID4VP verifier only when its chain reaches one of `certificates`, root certificates in DER.
+    /// Accepts an OpenID4VP verifier only when its chain reaches one of `certificates`, root certificates in DER,
+    /// carries no critical extension the wallet does not process, and its leaf's extended key usage, if any, allows
+    /// mdoc reader authentication (1.0.18013.5.1.6 or 1.0.23220.4.1.6) or any purpose.
     @_disfavoredOverload
     convenience init(certificates: [Data]) {
         self.init(certificates: certificates.map(\.kotlinByteArray))

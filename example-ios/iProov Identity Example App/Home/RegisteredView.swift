@@ -59,6 +59,7 @@ struct RegisteredView: View {
                                 failure: $viewModel.alert,
                                 reloadCredentials: viewModel.loadCredentials,
                                 pendingDeepLinkURI: $pendingPresentationUri,
+                                onRequestActivityChange: credentialOfferViewModel.setPresentationActive,
                                 onCredentialOfferScanned: openCredentialOffer
                             )
                         }
@@ -134,6 +135,15 @@ struct RegisteredView: View {
     private var credentialsList: some View {
         if hasCredentials {
             List {
+                if !credentialOfferViewModel.portraitOffers.isEmpty {
+                    PortraitOffersSection(
+                        offers: credentialOfferViewModel.portraitOffers,
+                        resolving: credentialOfferViewModel.resolvingPortraitOffer,
+                        onOpen: credentialOfferViewModel.openPortraitOffer
+                    )
+                    .disabled(credentialOfferViewModel.isPresentationActive)
+                }
+
                 StoredCredentialsSection(
                     summary: viewModel.credentialSummary,
                     registeredUuids: viewModel.dcApiRegisteredUuids,
@@ -144,7 +154,11 @@ struct RegisteredView: View {
                     credentials: viewModel.legacyCredentials,
                     deleteCredential: viewModel.deleteLegacyCredential,
                     verifyCredential: { credential in
-                        viewModel.verify(credential, onCredentialOffer: credentialOfferViewModel.presentOffer)
+                        viewModel.verify(
+                            credential,
+                            onCredentialOffer: credentialOfferViewModel.presentOffer,
+                            onPortraitOffers: credentialOfferViewModel.queuePortraitOffers
+                        )
                     }
                 )
 
@@ -182,6 +196,7 @@ struct RegisteredView: View {
     }
 
     private func openCredentialOffer(_ uri: String) {
+        credentialOfferViewModel.cancelPortraitFetch()
         path.append(DocumentRoute(initialCredentialOfferUri: uri))
     }
 }
@@ -220,6 +235,43 @@ private struct EmptyCredentialsView: View {
         }
         .frame(maxWidth: .infinity)
     }
+}
+
+// MARK: - Portrait Match and Proof of Presence
+
+/// The last face check's portrait offers. Nothing opens until the user taps one.
+private struct PortraitOffersSection: View {
+    let offers: [PortraitOffer]
+    let resolving: PortraitOffer?
+    let onOpen: (PortraitOffer) -> Void
+
+    var body: some View {
+        Section("Offered") {
+            ForEach(offers, id: \.listId) { offer in
+                Button {
+                    onOpen(offer)
+                } label: {
+                    HStack {
+                        Label(
+                            displayNameForDocType("com.iproov.\(offer.type.value).1"),
+                            systemImage: "faceid"
+                        )
+                        Spacer()
+                        if offer === resolving {
+                            ProgressView()
+                        } else {
+                            Text("Add").foregroundStyle(.tint)
+                        }
+                    }
+                }
+                .foregroundStyle(.primary)
+            }
+        }
+    }
+}
+
+private extension PortraitOffer {
+    var listId: ObjectIdentifier { ObjectIdentifier(self) }
 }
 
 // MARK: - Toolbar Buttons

@@ -1,5 +1,267 @@
 # Release notes
 
+## 0.6.3
+
+### Upgrading from 0.6.1
+
+- Use Kotlin 2.3.0 or later for Android-only projects and 2.4.0 or later for Kotlin Multiplatform.
+- **Breaking changes.** Handle a missing `Disclosure.claimName`, call `sign` asynchronously and switch
+  both proximity sessions from `events` to `state`. OpenID4VP link and QR verifiers must use HTTPS and a signed
+  `x509_san_dns` or `x509_hash` request. See the migration steps below.
+
+### SD-JWT disclosure and presentation changes
+
+- **Breaking change.** `Disclosure.claimName` is now nullable. An object property has a name, while
+  an array element has only a salt and a value. The wallet can now load credentials that disclose
+  objects or arrays within an array, such as verification evidence.
+- `disclosableClaimNames` lists top-level claims that have disclosures, including arrays with
+  individually disclosable elements. Passing a name to `createPresentation` selects the whole
+  top-level claim, including its subclaims. An unavailable name causes an error.
+- OpenID4VP and Digital Credentials API presentations follow the full DCQL path. Selecting a nested
+  field includes the disclosures needed to reach it and excludes separately disclosable siblings. In Kotlin,
+  `ClaimQuery.pathPointer` preserves JSON strings, integer indices and `null` wildcards.
+  The existing `path` property remains a list of strings for display.
+- A fixed array index must still point to the same element after disclosure. If omitting an earlier
+  element would shift the index, the wallet tries the next requested claim set or declines the match.
+- The Compose sheet, iOS example and Android Digital Credentials API show the SD-JWT fields that
+  travel with the requested values. Custom consent screens should show both `requested` and
+  `additional` from [`DisclosedCredential.sdJwtDisclosurePreview`](features/digital-credentials-api.md#request-handling)
+  for the current selection before sharing.
+- The wallet removes unresolved array markers before matching. It rejects misplaced, repeated and
+  unreferenced disclosures. Credential deserialization logs omit exception messages that could
+  contain personal data.
+- **Breaking change.** Before storage, the wallet requires an issuer signature with a protected `x5c`
+  chain and `ES256` or `ES384`. Issuers that supply only a key ID or a JWKS endpoint must include the
+  signing certificate. A rejected credential returns `invalid_credential` in the issuance summary.
+- `getVerificationSummary()` checks the signature and expiry of stored SD-JWT credentials.
+  A successful signature check leaves issuer trust `INDETERMINATE`. Existing credentials without
+  `x5c` remain readable. See [SD-JWT VC verification](features/credential-status.md#sd-jwt-vc-verification).
+
+### Face verification now supports Portrait Match and Proof of Presence
+
+- **Behavior change for apps upgrading the SDK.** On platforms that support portrait offers,
+  `Wallet.addFaceVerification` now returns `null` in `VerificationEvent.Completed.offer`, even if
+  there are no portrait offers. This also affects `LegacyCredential.IdentityCredential.Mrtd.verifyFace`
+  and the bundled face verification screen. Apps that use the `face_verified` or `face_present`
+  credential should handle `portraitOffers`. The platform still returns the usual face claims.
+- The wallet links the most recently signed usable Photo ID with a matching document MRZ,
+  portrait source digest and wallet signing key. It prefers a currently valid copy and allows
+  60 seconds of clock skew as a fallback. The link includes the original issuer authentication
+  data and signed items from `com.iproov.identity.1`. A failed lookup leaves the face check available.
+- `portraitOffers` can contain a Portrait Match and, during re-verification, a short-lived Proof
+  of Presence. The user chooses which offers to accept. Resolve one at a time using `resolve()`.
+  Either credential may include a face image in `validation_frame`.
+- The bundled `SelectiveDisclosureProvider` does not forward these offers. To receive them, call
+  `Wallet.addFaceVerification` directly with the login request.
+- `Wallet.getSourcePhotoId` finds the original Photo ID's metadata if the wallet still holds it.
+  Direct calls to `IdentityPlatformInterface.initFace` and `verifyFace`, as well as
+  `Wallet.addDocumentWithReference`, retain their previous behavior. See
+  [Portrait Match and Proof of Presence](../README.MD#portrait-match-and-proof-of-presence).
+
+### OID4VCI offer handling
+
+- If you use `OID4VCIClient` directly, pass the original offer from `resolveOffer()` to the same
+  client for issuance. A copied or restored offer fails with `invalid_state`. If you lose the
+  offer or client, resolve the original URI or JSON again while the offer is valid.
+- Each authorization request allows one code exchange. If the exchange fails, call
+  `prepareAuthorizationRequest()` again and repeat browser authorization. If you use `Wallet`,
+  call `authorize()` again while the offer is valid.
+
+### Breaking: stricter OpenID4VP link and QR requests
+
+`Wallet.getPresentationRequest` now refuses requests it used to accept. The Digital Credentials API is unchanged.
+
+- A Request Object that contains `transaction_data` throws `OID4VPError.InvalidAuthorizationRequest`, even if the value
+  is empty or `null`. The SDK does not support transaction data, so the user could have shared credentials without
+  seeing the transaction (OpenID4VP 1.0 §8.4). Verifiers must leave the parameter out.
+- `request_uri` must be an absolute HTTPS URL. Anything else throws `OID4VPError.InvalidAuthorizationRequestDescriptor`
+  before the wallet contacts the verifier. Test verifiers served over HTTP need TLS.
+- `response_uri` must also be an absolute HTTPS URL for `direct_post` and `direct_post.jwt`, so credentials are never sent
+  unencrypted. Anything else throws `OID4VPError.InvalidAuthorizationRequest`.
+- `request_uri_method` must be exactly `get` or `post`, and needs a `request_uri`. Values such as `GET`, `POST` or `put`
+  throw `OID4VPError.InvalidAuthorizationRequestDescriptor`. An omitted or empty value still means `get`.
+
+### Verifiers are told why a link or QR request was refused
+
+- When a `direct_post` or `direct_post.jwt` request has a trusted signature and an HTTPS `response_uri`, the wallet now
+  posts `invalid_request` if `redirect_uri` is also present, or `invalid_transaction_data` if `transaction_data` is an
+  array of strings or `null`. The error includes `state` and is encrypted for `direct_post.jwt` when the verifier offers
+  a usable key. It never contains credentials.
+- `getPresentationRequest` still throws `OID4VPError.InvalidAuthorizationRequest`, whether or not the error is delivered.
+  It can take up to 30 seconds longer to throw if the verifier doesn't answer.
+
+### Breaking: link and QR requests from pre-registered verifiers are refused
+
+- `Wallet.getPresentationRequest` used to accept any `client_id` without a recognised prefix, such as `bank-verifier`,
+  unsigned and with any `response_uri`, so anyone could ask for credentials under a name of their choosing. It now
+  throws `OID4VPError.InvalidAuthorizationRequestDescriptor` before contacting the verifier: a pre-registered client
+  must be known to the wallet in advance (OpenID4VP 1.0 §5.9.2), and the SDK has no registry of them. No
+  `TrustConfiguration` setting turns this off. The Digital Credentials API is unchanged.
+- Such a verifier must move to an `x509_san_dns` or `x509_hash` `client_id` and sign its requests. For a private or
+  test CA, add its root to `TrustConfiguration.verifierTrust`.
+- The wallet no longer lists `pre-registered` in `client_id_prefixes_supported`. The `PRE_REGISTERED`
+  enum entry is deprecated and remains available for existing apps.
+
+### Breaking: signing keys sign asynchronously
+
+- `KeyPair.sign` is now `suspend`, and Swift `WalletSigningKey.sign` is now `async throws`, so a
+  bring-your-own
+  signing key can call a remote HSM or signing service, wait for user authentication, or use
+  external hardware
+  such as an NFC token without blocking a thread. The rest of the key (`getJwk`, `getPublicKey`,
+  `getKeyAttestationEvidence`, `reset`) and `KeyPairFactory` stay synchronous, so a remote key's
+  public key and any
+  attestation evidence must be fetched before the wallet is created.
+- Kotlin implementations of `KeyPair` must add `suspend` to `sign`. Java cannot implement `KeyPair`
+  any more,
+  because `sign` now takes a `Continuation`. Swift implementations need no change: a synchronous
+  `sign` still
+  satisfies the protocol, and only code that calls `sign` directly needs `await`.
+- These public functions are now `suspend`, so Kotlin callers must call them from a coroutine:
+  `KeyPair.signRs`,
+  `DeviceResponse.build`, `buildForDCApi`, `buildForOpenID4VPDCApi`, `buildForProximity` and
+  `buildWithSessionTranscript`, the three `buildDeviceAuthentication` overloads, `Jwt.create`,
+  `SdJwt.createPresentation`, `SdJwtVcCredential.createPresentation` and
+  `VPTokenFactory.buildForDCApi`.
+  `Jwt.create` and both `createPresentation` functions now take `suspend` lambdas.
+- The SDK puts no time limit on `sign`. Proximity readers and the iOS Digital Credentials API
+  extension have their
+  own timeouts, so a slow key needs its own timeout. A Swift `sign` already running is not
+  cancelled when the wallet call is cancelled. During iOS OID4VCI issuance, signing and issuance
+  can continue; only delivery of the final result to the cancelled caller is suppressed.
+- The SDK's own device-bound keys sign as before, on the calling thread.
+
+### Breaking: proximity presentation reports a `state` instead of `events`
+
+- `ProximityPresentationSession.events` is replaced by `state`, and `ProximityPresentationEvent` is
+  renamed
+  `ProximityPresentationState`. In Kotlin, `state` is a `StateFlow`: it always holds the current
+  step and `collect`
+  never completes, so stop collecting once `isFinal` is true. In Swift, `session.state` completes
+  after the final
+  state, as `events` did.
+- The session starts when `startProximityPresentation` returns, not when it is collected. Collecting
+  again does not
+  start a new session, and cancelling the collecting coroutine no longer stops it: call `close()` to
+  end it, for
+  example when the user leaves the screen.
+- `Disconnected` is now `Disconnected(responseSent)`. `PresentationSent` is no longer where a
+  successful presentation
+  ends: wait for `Disconnected(responseSent = true)`, which follows once the reader ends the
+  session. A reader error
+  status (10 or 11) after the response ends with `Failure`.
+- `Failure` has a `reason`: `Timeout`, `BleConnectionFailed`, `ConnectionLost`, `ReaderNotTrusted`,
+  `ReaderError`,
+  `SendFailed`, `Closed` or `Unknown` (Swift: `.timeout`, `.bleconnectionfailed`, …). `Closed` is
+  the app's own
+  `close()`, e.g. when the user declines.
+- `Engagement.Nfc.Engaging` is removed; it was never emitted. QR sessions don't emit `Connecting`:
+  they stay at
+  `Engagement.Qr.Ready` until `Connected`.
+
+### Breaking: proximity retrieval reports a `state` instead of `events`
+
+- `ProximityRetrievalSession.events` is replaced by `state`, and `ProximityRetrievalEvent` is renamed `ProximityRetrievalState`. In Kotlin, `state` is a `StateFlow`: stop collecting once `isFinal` is true. In Swift, `session.state` completes after the final state, as `events` did.
+- The session starts when `startProximityRetrieval` returns, not when it is collected. Collecting again does not restart it, and cancelling the collector no longer stops it: call `close()` to end it, for example when the user leaves the screen.
+- `Error(message, cause, reason)` is now `Failure(error, cause, reason, documentErrors)`. On `NothingDisclosed`, `documentErrors` holds the holder's per-document error codes.
+- Closing now ends with `Failure` and reason `Closed` (was `Error` with `Unknown`), unless the response was already verified, in which case the state stays `Completed`. `close()` returns within 10 seconds even if the BLE transport is stuck.
+- New `ProximityErrorReason` values: `Closed`, `InvalidEngagement` (the QR or NFC engagement can't be decoded), `NoCommonBleMode` (the holder offers no BLE mode this reader allows) and `BluetoothUnavailable`. Kotlin: a `when` without an `else` no longer compiles.
+- New first state `Engagement.Starting`. On Android the NFC handover now runs inside the session and emits `Engagement.Nfc.ReadingTag`, so a bad tag ends with `Failure` instead of throwing from `startProximityRetrieval(tag)`.
+- `startProximityRetrieval` throws if `requestedDocuments` is empty.
+
+### Added: `ProximityConfig.Reader.bleConnectTimeout`
+
+- How long the reader waits for the BLE connection to the holder, 10 seconds by default. Swift: `bleConnectTimeoutSeconds`.
+
+### Fixed: proximity reader follows the ISO 18013-5 session status rules
+
+- The reader sends status 10 when the holder's response can't be decrypted, and 11 when the SessionData or the decrypted response isn't valid CBOR. Both end with `PresenterError`.
+- When the holder has already ended the session (BLE End, an error status, or status 20 sent with its response), the reader no longer sends a termination back (§11.3.4). Otherwise it sends status 20.
+- The ephemeral session keys and the reader-authentication key are released when the session ends (§9.1.1.4). On Android the NFC `IsoDep` is closed even if the handover fails or is cancelled.
+
+### Changed: a document whose mDL is held is refused before the chip is read
+
+- `withMrtd` and `withNfcServiceRead` threw `CredentialAlreadyExistsException` only after `verify/doc` had
+  succeeded, so the read was used up and the holder had to read the passport again. The same happened when an earlier
+  offer for the document was never accepted, because the claims are stored before the offer is accepted.
+- `addDocumentWithMrz` and `addDocumentWithFields` now throw `CredentialAlreadyExistsException` **before** any
+  request, while the wallet holds an unexpired mDL issued from that document. No reader token is minted and nothing
+  is spent. The match uses the mDL's `document_number`, `birth_date` and `expiry_date`, and nothing new is stored. It
+  applies whatever `addLegacyCredential` is set to. A login re-verification is not refused.
+- The exception's new `source` property (Swift: `source`) is the held mDL's `CredentialMetadata.uuid`. To renew, pass
+  that credential to `deleteCredential(metadata)`, then add the document again. An expired mDL doesn't block renewal.
+  In Swift, read it from `(error as NSError).kotlinException as? CredentialAlreadyExistsException`.
+- If no such mDL is held (the first time, after an abandoned or failed offer, or after deleting it), the document is
+  added and any legacy claims held from it are replaced instead of refused. If the wallet's credentials can't be read
+  for the check, the read continues. With logging enabled, the SDK records the error type and omits stored data.
+- Catch `CredentialAlreadyExistsException` on `addDocument…`; `withMrtd` and `withNfcServiceRead` no longer throw it.
+- Not refused, and replaced after the read instead: an mDL without those three fields, and a document number longer
+  than 9 characters (some ID cards), whose BAC key the mDL can't rebuild.
+
+### Docs: NFC-service read sample, date format and `delete()`
+
+- The README's NFC-service read samples now match the NFC reader SDK: `.bacKey(_:)` in Swift, a non-optional
+  `completionCode`, and a thrown error for a failed read. Treat the token as spent after any failed read, and
+  check NFC availability before `addDocument…`.
+- `addDocumentWithFields` documents its dates as YYMMDD. They were wrongly described as DDMMYY.
+- The README now says that `delete()` on a registered wallet wipes it even when the server revoke fails, and that a
+  failed revoke is logged, not thrown.
+  
+### Fixed: `delete()` and `destroy()` threw after wiping an iOS wallet without DC API set up
+
+- On iOS without a keychain access group (`digitalCredentialsStatus()` is `NOT_CONFIGURED`), `delete()` and
+  `destroy()` wiped the wallet and then threw `DCApiRegistrationException`, contrary to the 0.6.0 notes, and
+  `deleteCredential` logged "DC-API unregistration failed" at ERROR. Both now complete quietly. A registration store
+  iOS refuses to the app counts as empty, and registrations left by an earlier build that shared keys are still
+  cleared on `destroy()`.
+- `unregisterCredentialFromDCApi` is a no-op when DC API is unavailable or the user has not allowed the app,
+  instead of throwing Apple's "RegistrationError error 2".
+  
+### Fixed: iOS DC API registration errors name the cause
+
+- iOS DC API registration, read and removal failures report the cause the SDK identified (missing entitlement,
+  doctype refused, already registered under another doctype) instead of Apple's "RegistrationError error N".
+- Registering a credential iOS already holds under the same doctype, for example from a second `Wallet`, succeeds.
+- `unregisterCredentialFromDCApi` for a credential iOS does not hold is a no-op.
+
+### Changed: certificates with unsupported critical extensions are no longer trusted
+
+- Reader authentication under `ReaderTrustPolicy` (proximity, and the iOS Digital Credentials API) now reports
+  `ReaderAuth.Untrusted` for a reader chain whose leaf or intermediate CA carries a critical X.509 extension the
+  wallet does not process (RFC 5280 §4.2 and §6.1, ISO 18013-5 §9.3.3). keyUsage, basicConstraints and the reader
+  authentication extended key usage are processed. Non-critical extensions are unaffected.
+- Reader authentication and issuer trust under `TrustedCertificates` enforce `nameConstraints` on a reader CA, an
+  intermediate or the configured root the same way (RFC 5280 §6.1.3), so a Sub-CA limited to one organisation, as
+  GOV.UK Wallet issues to verifiers, is honoured rather than refused as an unprocessed critical extension. A critical
+  `subjectAltName`, which RFC 5280 requires on a certificate with an empty subject, is processed the same way and so
+  accepted on every trust path.
+- `VerifierTrustPolicy.TrustedCertificates` refuses a link or QR Request Object with
+  `OID4VPError.InvalidAuthorizationRequest` ("x5c certificate chain is not trusted") when its `x5c` leaf or an
+  intermediate carries such an extension, and now honours the leaf's extended key usage when it has one: it must
+  allow mdoc reader authentication (`1.0.18013.5.1.6` or `1.0.23220.4.1.6`) or any purpose (`2.5.29.37.0`), as
+  ISO 18013-7 and HAIP's ISO profile verifiers do. A leaf issued for other purposes only, such as TLS, is refused.
+  A leaf without an extended key usage, and `SystemAndCertificates` (the default), are unchanged.
+- Issuer trust under `IssuerTrustPolicy.TrustedCertificates` now rejects a Document Signer, or an intermediate CA,
+  that carries a critical X.509 extension the wallet does not process (RFC 5280 §4.2 and §6.1, ISO 18013-5 §9.3.3).
+  keyUsage and basicConstraints are processed (pathLenConstraint not yet enforced), and so is the Document
+  Signer's extended key usage when `documentSignerKeyUsage` names one. Received, stored and newly issued mdocs are all
+  affected, through the existing issuer-untrusted results. Non-critical extensions are unaffected.
+- With `documentSignerKeyUsage = null`, a Document Signer whose extended key usage is marked critical is now
+  rejected, since the wallet was told there is nothing to check it against. Pass the OID the certificate shows
+  instead. The default mDL purpose and named OIDs behave as before.
+- A certificate sent at the end of the chain, above the Document Signer, is the trust anchor when it is one of the
+  configured roots, self-signed or not; otherwise it is checked as a path element. A CA-signed Document Signer
+  configured directly as a root is still not trusted on its own.
+
+### Changed: the certificate an MSO names to sign its status list must fit the signer profile
+
+- Under `TrustedCertificates`, the `certificate` in an MSO's `status_list` must now carry keyUsage digitalSignature,
+  have no critical extension the wallet does not process, and sit inside its IACA's nameConstraints. If it has an
+  extendedKeyUsage, that must include `id-kp-oauthStatusSigning` (1.3.6.1.5.5.7.3.45) or the configured
+  `documentSignerKeyUsage`; other purposes alongside are allowed. A certificate that fails is reported as `invalid`
+  with `step` `signer`, where it was accepted before (Token Status List §10, §11.3; RFC 5280 §4.2).
+- When the MSO names no certificate, the Document Signer certificate signs the list as before.
+
 ## 0.6.1
 
 ### Added: `Logger.entries` keeps the SDK's last log lines for the host app
@@ -84,10 +346,12 @@
 - Every Request Object, including a pre-registered verifier's, must now name the same `client_id` as the link or QR
   code, prefix included (OpenID4VP 1.0 §5.10.1); one naming another verifier or leaving `client_id` out is refused. A Request Object can no longer set `clientIdType`
   itself: it is always derived from `client_id`.
-- Under `VerifierTrustPolicy.TrustedCertificates`, a chain is refused if any certificate in it carries
-  `nameConstraints`, or if every configured root that issued it does. The SDK doesn't enforce name constraints (RFC 5280 §4.2.1.10), and
-  ignoring them would let a CA limited to one domain authenticate verifiers outside it. `SystemAndCertificates` leaves
-  them to the platform validator, which enforces them.
+- Under `VerifierTrustPolicy.TrustedCertificates`, `nameConstraints` (RFC 5280 §4.2.1.10) carried by a CA in the chain
+  or by the configured root are enforced: every certificate below it must keep its subject and subject alternative
+  names inside the permitted `directoryName` and `dNSName` subtrees and outside the excluded ones. A constraint of any
+  other name form, or with a `minimum` or `maximum`, refuses the chain. `SystemAndCertificates` leaves them to the
+  platform validator, which enforces them. The chain validates under one configured root: the one sent at the end of
+  `x5c`, else the first whose key issued it.
 - Verifiers under a private CA work once its root is added to `verifierTrust`. Pre-registered verifiers need no
   signature, but the `client_id` rule above applies; binding their `response_uri` is still to come. Requests through
   the Digital Credentials API are checked as before.

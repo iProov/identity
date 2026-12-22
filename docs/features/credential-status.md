@@ -9,10 +9,36 @@ are listed under [Standards](#standards).
 
 | | mDL (mdoc) | SD-JWT VC |
 |---|---|---|
-| Checks | Issuer signature and digests, issuer trust, MSO validity, then the MSO `status` reference | `exp` |
-| Status API | `wallet.resolveStatus(credential)`, and the `status_list` result in `credential.getVerificationSummary()`. For an mDL received by the proximity reader, the same two calls on the `ReceivedMDocCredential`: `resolveStatus()` and `getVerificationSummary()` | Not checked yet |
+| Checks | Issuer signature and digests, issuer trust, MSO validity, then the MSO `status` reference | Issuer signature, disclosure digests and expiry |
+| Status API | `wallet.resolveStatus(credential)`, and the `status_list` result in `credential.getVerificationSummary()`. For an mDL received by the proximity reader, the same two calls on the `ReceivedMDocCredential`: `resolveStatus()` and `getVerificationSummary()` | `credential.getVerificationSummary()` |
 | Network | Only for a credential that passed its own checks and carries a status reference, and not while a cached list is fresh, unless a reader caps the cache age | None |
 | Trust configuration | `TrustConfiguration`, passed to `WalletFactory.getInstance` | — |
+
+## SD-JWT VC verification
+
+Before storing a new `dc+sd-jwt` credential, the wallet verifies the original issuer-signed JWT and
+checks the digests of the supplied disclosures. If either check fails, the issuance summary reports
+`invalid_credential` for that credential. The wallet can still store other valid credentials in the batch.
+
+The issuer must use `ES256` with P-256 or `ES384` with P-384. Its protected `x5c` header must list the
+signing certificate first, followed by any intermediate certificates in order. Omit the root. The wallet
+checks the supplied links and certificate validity at `iat`, or at the time of the check if `iat` is absent.
+It does not fetch keys or use the holder's `cnf.jwk` to verify the issuer signature.
+
+For a stored credential, call `getVerificationSummary()` to repeat the signature check and check expiry.
+
+| Result | Meaning |
+|---|---|
+| `issuer_signature` is `VALID` | The issuer JWT matches the signing key in the first certificate. |
+| `issuer_signature` is `SIGNATURE_INVALID` | The signature failed or the algorithm is unsupported. |
+| `issuer_signature` is `MALFORMED` | The credential or signing certificate failed a format or certificate check. |
+| `issuer_signature` is `INDETERMINATE` | A previously stored credential has no `x5c` header. It remains readable. |
+| `expiry` is `EXPIRED` | The credential has passed its expiration time. |
+
+**A valid signature alone cannot establish issuer identity.** The wallet has no configured trust
+anchors for SD-JWT VC. After a successful signature check, `issuer_trust` is `INDETERMINATE` and
+the overall result stays `INDETERMINATE` unless another check fails. The mdoc trust settings below
+apply only to mdocs. SD-JWT VC revocation and issuer trust still need separate checks.
 
 ## Issuer trust
 
@@ -24,7 +50,8 @@ up, step by step. In short:
   signed MSO, and the proximity reader also requires the document's `docType` to match it.
 - `TrustedCertificates(certificates, documentSignerKeyUsage)` holds IACA roots (DER) and the extended key usage the
   Document Signer must carry: mdlDS, `1.0.18013.5.1.2` (ISO/IEC 18013-5 Table B.3), by default, another OID, or
-  null for none. An empty `certificates` list trusts nothing.
+  null for none; under null a Document Signer with a critical extended key usage is rejected. An empty
+  `certificates` list trusts nothing.
 - `TrustAll`, the default, skips the chain check and is for development only. The mdoc's own signature, digests and
   signing date are still verified, but its summary adds `issuer_trust` `INDETERMINATE` ("Issuer trust is not
   configured") and never concludes `VALID`. Wallet creation logs, at info level, which docTypes aren't checked.
@@ -56,7 +83,7 @@ and its status list not to be fetched if that validation fails. For an mDL the S
 4. **Under `TrustedCertificates`, the Document Signer chain to one of the IACA roots in the mdoc's
    rule** (see [Issuer trust](#issuer-trust)): the
    same ISO/IEC 18013-5 checks the proximity reader applies (the 457-day limit, the chain and its
-   validity now, key usage, and the country match), plus the rule's extended key usage. That is mdlDS
+   validity now, key usage, critical extensions, and the country match), plus the rule's extended key usage. That is mdlDS
    (Table B.3) unless the rule names another or none.
 5. **The MSO validity period** (`validFrom`, `validUntil`), allowing 60 seconds of clock skew.
 
@@ -73,7 +100,10 @@ MSO says which key signs its list.
 
 1. **The `certificate` in the MSO's `status_list`**, when present (ISO/IEC 18013-5 2nd edition). It
    must be inside its validity period and, under `TrustedCertificates`, issued by one of the IACA
-   roots in the mdoc's rule; otherwise the result is `invalid` with `step` `signer`.
+   roots in the mdoc's rule and fit to sign lists: keyUsage digitalSignature; any extendedKeyUsage
+   includes `id-kp-oauthStatusSigning` (1.3.6.1.5.5.7.3.45) or the rule's `documentSignerKeyUsage`;
+   no critical extension the wallet does not process; and inside that IACA's nameConstraints.
+   Otherwise the result is `invalid` with `step` `signer`.
 2. **Otherwise, the Document Signer certificate** that signed the MSO.
 
 The Status List Token's signature must verify with that certificate's key, whatever its header carries.
@@ -194,6 +224,9 @@ Logs use the `[StatusList]` tag, with the credential's docType and the status li
 
 ## Standards
 
+- [RFC 9901 §7.1](https://www.rfc-editor.org/rfc/rfc9901.html#section-7.1) covers the issuer signature
+  and disclosure digests. [HAIP 1.0 §§6.1.1 and 7](https://openid.net/specs/openid4vc-high-assurance-interoperability-profile-1_0-final.html) specify certificate-based
+  key resolution and the minimum signing algorithm. Full issuer authentication also requires a trusted root.
 - IETF Token Status List, [draft-ietf-oauth-status-list-21](https://datatracker.ietf.org/doc/draft-ietf-oauth-status-list/):
   §4.1 compression, §5.1 the JWT Status List Token, §7.1 status types, §8.3 validation rules, §11.3 key
   resolution, §13.7 caching.

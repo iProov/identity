@@ -65,7 +65,7 @@ public protocol WalletSigningKey: AnyObject {
     var subjectPublicKeyInfo: Data { get throws }
 
     /// Signs `message` with ECDSA/SHA-256 and returns an ASN.1 DER signature.
-    func sign(_ message: Data) throws -> Data
+    func sign(_ message: Data) async throws -> Data
 }
 
 /// Optional capability for signing keys that can supply key-attestation evidence.
@@ -240,8 +240,8 @@ private class KotlinSigningKeyAdapter: NSObject, KeyPair {
         "SECURITY_LEVEL_CUSTOMER"
     }
 
-    func sign(data: KotlinByteArray) throws -> KotlinByteArray {
-        try signingKey.sign(data.swiftData).kotlinByteArray
+    func sign(data: KotlinByteArray) async throws -> KotlinByteArray {
+        try await signingKey.sign(data.swiftData).kotlinByteArray
     }
 
     /// Caller-supplied signing keys remain caller-managed during wallet teardown.

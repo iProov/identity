@@ -15,6 +15,10 @@ struct CredentialSelection {
         The claims dislosed by the user for this credential (some are optional and this can be selected / toggled in the UI)
      */
     var disclosedClaims: Set<ClaimQuery>
+
+    var disclosure: DisclosedCredential {
+        DisclosedCredential(credential: match.credential, claims: disclosedClaims)
+    }
 }
 
 @MainActor
@@ -200,6 +204,9 @@ final class PresentationRequestViewModel: ObservableObject {
             guard let selection = selections[query] else { continue }
             let allowed = Set(selection.match.matchingClaims.keys)
             let picked = selection.disclosedClaims
+            if selection.match.credential is SdJwtVcCredential && selection.disclosure.sdJwtDisclosurePreview == nil {
+                reasons.append("Choose a combination that preserves the requested array positions.")
+            }
 
             let invalidClaims = picked.filter { !allowed.contains($0) }
             if !invalidClaims.isEmpty {
@@ -250,9 +257,7 @@ final class PresentationRequestViewModel: ObservableObject {
         defer { isLoading = false }
 
         do {
-            let disclosedCredentials = selections.mapValues { selection in
-                DisclosedCredential(credential: selection.match.credential, claims: selection.disclosedClaims)
-            }
+            let disclosedCredentials = selections.mapValues(\.disclosure)
             let submission = CredentialSubmission(
                 disclosedCredentials: disclosedCredentials,
                 matchResult: result

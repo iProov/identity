@@ -74,9 +74,18 @@ sync, so call the registration first.
 
 ### Request handling
 
-`CredentialSelectionActivity` handles the whole exchange: it receives the platform's intent, parses
-the request, validates it, matches credentials, shows the picker for selective disclosure, builds the
-VP token and returns the response. No app code runs in that path.
+`CredentialSelectionActivity` validates the request and matches the credential selected in the
+system picker. For SD-JWT, it asks the user to confirm the calling origin and the fields the
+verifier will receive. Cancelling closes the request before the SDK builds a VP token.
+
+For a custom OpenID4VP consent screen, read `DisclosedCredential.sdJwtDisclosurePreview` each time
+the selection changes. Show both `requested` and `additional` before sharing. Each maps a field path
+in the presented credential to its JSON value as text. For example, requesting `evidence[0].type`
+can also reveal `evidence[0].document_number` if the issuer put both in one disclosure. The user
+can decline the presentation. The wallet cannot remove that document number separately.
+
+The preview is null for mdoc. For an SD-JWT, a null preview means the selection cannot be
+presented as requested. Disable sharing for that selection.
 
 The same pipeline is available to an app that wants its own UI:
 

@@ -212,11 +212,16 @@ private struct ClaimSelectionList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Choose which fields to disclose")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+            let preview = viewModel.selections[query]?.disclosure.sdJwtDisclosurePreview
+            let showOptions = preview == nil || !(query.claimSets ?? []).isEmpty
+            let claims = showOptions ? viewModel.claims(for: query, match: match) : []
+            if !claims.isEmpty {
+                Text("Choose which fields to disclose")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
 
-            ForEach(viewModel.claims(for: query, match: match), id: \.self) { claim in
+            ForEach(claims, id: \.self) { claim in
                 let isRequired = viewModel.isClaimRequired(claim, for: query)
                 let isSelected = viewModel.selectedClaims(for: query).contains(claim) || isRequired
 
@@ -245,10 +250,32 @@ private struct ClaimSelectionList: View {
                 }
                 Divider()
             }
+            if let preview {
+                disclosureFields("Requested fields", preview.requested)
+                disclosureFields("Also shared with this credential", preview.additional,
+                                 detail: "These fields cannot be removed separately.")
+            }
         }
         .padding()
         .background(Color(uiColor: .systemBackground))
         .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+
+    @ViewBuilder
+    private func disclosureFields(_ title: String, _ fields: [String: String], detail: String? = nil) -> some View {
+        if !fields.isEmpty {
+            Text(title).font(.subheadline.bold())
+            if let detail {
+                Text(detail).font(.caption).foregroundStyle(.secondary)
+            }
+            ForEach(fields.keys.sorted(), id: \.self) { path in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: path).fontWeight(.semibold)
+                    Text(verbatim: fields[path] ?? "").font(.caption)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 }
 
